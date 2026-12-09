@@ -1,0 +1,99 @@
+# Runbook: dev set, artifacts, submission
+
+`artifacts/` is not in this repository yet. It must be produced by
+`eval/run.py` on the 29 public dev tasks, with the harness unchanged afterwards.
+Do not create or edit it by hand.
+
+## Prerequisites
+
+* Docker daemon, local (the kit bind-mounts local directories).
+* `uv`, `git`, Node 22 (only needed by some sample entries; not by Keystone).
+* The competition repository cloned next to this one (here: `.ref/ple`).
+* Tasks: a Hugging Face read token in `HF_TOKEN` (`eval/run.py` downloads the
+  dev set from the dataset named in `eval/dev_set.yaml`).
+* A model endpoint for local runs: either the kit's Vertex AI proxy
+  (`VERTEXAI_PROJECT`, `MODEL_PROXY_URL`, `MODEL_PROXY_KEY`) or a personal
+  OpenAI/Anthropic/Gemini key, or a vLLM server.
+
+## First local check
+
+```bash
+git init && git add -A && git commit -m "keystone harness"   # kit needs a repo
+
+cd .ref/ple
+uv tool install harbor==0.20.0 --with websockets
+export HF_TOKEN=<your-token>
+
+# Vertex proxy (billed to your GCP project) or a personal key:
+gcloud auth application-default login
+export VERTEXAI_PROJECT=<project> MODEL_PROXY_KEY=$(openssl rand -hex 24)
+kit/model_proxy/start.sh &
+export MODEL_PROXY_URL=http://localhost:4000
+
+uv run python -m kit check ../..                 # build, model, listen, smoke, artifacts
+```
+
+`kit check` writes logs to `~/.cache/pele/keystone-agent/` (`build.log`,
+`serve.log`, `relay.log`, `egress.log`). Fix every failure before a dev run.
+
+## Dev run and artifacts
+
+```bash
+cd .ref/ple
+uv run python eval/run.py ../..                  # 29 tasks, writes ../../artifacts/
+uv run python -m kit artifacts ../..             # validate the folder
+uv run python eval/run.py --artifacts ../..      # optional: regrade committed files
+cd ../.. && git add -A && git commit -m "dev artifacts"
+```
+
+If a single task fails or scores nothing, rerun only it:
+
+```bash
+uv run python eval/run.py ../.. --tasks <task-id>
+```
+
+An interrupted export leaves the previous `artifacts/` untouched. Every finished
+run also keeps a copy under `.ref/ple/runs/`.
+
+## Before submitting
+
+1. `submission.yaml` names one `google-cloud/<id>` model. Keystone targets
+   `google-cloud/claude-opus-5-5`; change it only with a dev run behind the
+   comparison, and rerun the dev set if the code changes.
+2. `uv run python -m kit check ../..` ends with `ready to submit`.
+3. `uv run python -m kit artifacts ../..` accepts `artifacts/`.
+4. No harness file changed after the dev run (`manifest.json` hashes them).
+5. Push the commit and record `git rev-parse HEAD` (40 characters).
+
+## Writeup (Stage 1, 100 points)
+
+The draft is `docs/WRITEUP.md`; Figure 1 is `docs/figures/architecture.png`
+(regenerate with `.venv/Scripts/python.exe docs/figures/architecture.py`). Fill
+every ⟨…⟩ from the dev run before you submit.
+
+Submit one Kaggle Writeup under 2,000 words with the repo URL and commit SHA at
+the top. It must cover:
+
+| Criterion | Points | Evidence to include |
+|---|---|---|
+| Insight & failure analysis | 25 | Real dev failures (callout misread, wrong clause, unit error, early stop) and controlled ablations with before/after scores (`docs/DESIGN.md` lists five) |
+| Engineering reasoning | 25 | One dev task traced step by step against a licensed engineer's workflow: where the plan held, where it shortcut |
+| Cross-model generalizability | 15 | Dev table for at least two models, including which changes help all models and which help one |
+| Efficiency & scaling | 20 | Score vs compute (calls, tokens, wall time, attempts), plateau and remaining headroom |
+| Clarity & visuals | 15 | Headline finding near the top; under 2,000 words; the 3 required figures |
+
+Required figures:
+
+1. Architecture diagram (survey → plan → build → verify → repair → seal, plus
+   the protocol boundary).
+2. Score-vs-cost plot from the dev runs.
+3. Failure breakdown over the 29 dev tasks (by discipline and by cause).
+
+Also state the judge model used for local dev scores if it was not a frontier
+model.
+
+## Fair play
+
+No task-specific branches, no answer lookup, no precomputed deliverables.
+`artifacts/` must be the unaltered output of the submitted commit. The harness
+must call the declared model only.

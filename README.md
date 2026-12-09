@@ -1,0 +1,79 @@
+# Keystone
+
+A staged agent harness for [Physical-Engineering's Last Exam](https://ple-bench.com/)
+(Kaggle: `physical-engineerings-last-exam`).
+
+Keystone runs as a WebSocket server, solves one long-horizon engineering task per
+connection, and reports progress, token usage, and a closing summary over the
+competition protocol.
+
+```
+submission.yaml   entry name, target model, install and serve commands
+serve.py          binds 0.0.0.0:$PORT and hands each task to harness.solve
+harness.py        survey -> plan -> build -> verify -> repair -> seal
+agent.py          model client, tool loop, retries, context compaction
+agent_config.py   settings shared by the loop and the toolbox
+tools.py          bash, read/write/edit/make, search, extract, MCP tools
+docs_extract.py   PDF/DOCX/XLSX/PPTX/DXF/IFC parsing (runs in the harness container)
+docs_build.py     XLSX/DOCX/PDF building (same container, so format never blocks)
+prompts.py        planner, worker, verifier, and closing-summary prompts
+state.py          deliverable tracking and phase budgets
+taskbridge.py     competition protocol (vendored from google-research/ple, Apache-2.0)
+tests/            mock evaluator + mock model; runs the whole protocol locally
+```
+
+## What it does differently
+
+* **Reads documents where the libraries are.** The task container has no
+  internet and unknown packages, so `read_file` bytes are parsed in the harness
+  container with PyMuPDF, python-docx, openpyxl, and ezdxf. A PDF drawing set,
+  a DOCX spec, an XLSX schedule, a DXF sheet, or an IFC model becomes text even
+  when the task image has no parser at all.
+* **Builds the deliverable, not only the text.** `make_file` writes a valid
+  XLSX workbook, DOCX memo, or PDF report from a JSON spec using the harness's
+  own openpyxl, python-docx, and PyMuPDF. A task image without those libraries
+  is no longer a reason to fail a spreadsheet deliverable.
+* **Writes deliverables before it is done thinking.** The prompt requires a
+  minimal valid file at every requested path within the first tool calls, and
+  the harness reminds the model if nothing was written. A timeout still leaves
+  gradable files.
+* **Verifies with a second, independent context.** A reviewer agent reopens the
+  files and recomputes the key numbers with read-only tools, returns JSON gaps,
+  and the worker repairs them.
+* **Seals deterministically.** The `done` message lists every deliverable path
+  and size even if the model's last reply is poor, because graders read
+  `done.final_message` alongside the files.
+* **Keeps the budget.** Phase deadlines come from `limits.agent_timeout_sec`;
+  model calls stop before the seal window, and a cancelled task sends the last
+  summary.
+
+## Local checks (no Docker, no paid model)
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt   # .venv/Scripts on Windows
+.venv/bin/python tests/run_checks.py
+```
+
+The test starts a mock evaluator that speaks the real protocol, a mock
+OpenAI-compatible model that plays planner, worker, and verifier, and asserts
+that commands, document extraction, repairs, usage reports, and the `done`
+frame all work.
+
+## Settings
+
+| Variable | Default | Effect |
+|---|---|---|
+| `MODEL_NAME` | set by evaluator | Model id sent in requests |
+| `PLE_EFFORT` | `max` for Claude/GLM, `high` otherwise | `reasoning_effort`; `off` omits it |
+| `PLE_MAX_OUTPUT_TOKENS` | 32000 (8192 for Gemma/Llama) | Output cap per call |
+| `PLE_CONTEXT_TOKENS` | 150000 | Compaction starts at 72% of this |
+| `PLE_RESULT_CHARS` | 20000 | Tool output kept in context |
+| `PLE_VERIFY_ROUNDS` | 2 | Verify/repair rounds |
+| `PLE_VISION` | on for Claude/Gemini/GPT | Render PDF pages as images |
+
+## Run on the dev set
+
+`artifacts/` is **not generated yet**: it must come from
+`eval/run.py` with the competition kit, Docker, Harbor, and a model endpoint.
+See `docs/RUNBOOK.md` for the exact commands and the submission checklist.

@@ -1,0 +1,12 @@
+Keystone
+Copyright 2026 the Keystone contributors
+
+This product includes software developed by Google LLC:
+
+  taskbridge.py
+  Copyright 2026 Google LLC
+  From https://github.com/google-research/ple (sample_submissions/taskbridge.py)
+  Licensed under the Apache License, Version 2.0.
+
+The competition protocol, the kit, and the sample entries are described at
+https://ple-bench.com/competition/guide.
