@@ -5,7 +5,8 @@
 **Local judge:** Claude Opus 5.5, the competition judge. ⟨Change this line if the run used the fallback.⟩
 
 > Draft. Every ⟨…⟩ comes from the dev run (`docs/RUNBOOK.md`). Fill the numbers
-> and the one traced task before you submit. Do not submit this text as it is.
+> and the one traced task before you submit. The body is about 1,200 words; keep
+> the filled text under 2,000. Do not submit this text as it is.
 
 ## Headline
 
@@ -27,11 +28,11 @@ A single long conversation fails in four ways:
 3. It trusts its own arithmetic.
 4. It runs out of time with a good answer in its head and nothing on disk.
 
-Keystone is built around those four failures.
-
 ## The harness
 
 Five stages and a seal, one model, one budget (Figure 1).
+
+![Figure 1: build, serve, task, and the five stages](figures/architecture.png)
 
 | Stage | Share of the limit | What it does |
 |---|---|---|
@@ -41,9 +42,6 @@ Five stages and a seal, one model, one budget (Figure 1).
 | Verify | next 8% | Fresh context, read-only tools, JSON verdict and gaps. |
 | Repair | until 3 min left | The builder fixes the named gaps in its own conversation. |
 | Seal | last 3 min | A summary that always names every delivered file. |
-
-The survey is deterministic. It gives the planner the shape of the task before
-the first model call.
 
 The planner names the code edition and the units, because most wrong answers in
 this domain are a wrong clause or a wrong unit, not a wrong method.
@@ -56,8 +54,7 @@ deliverable, recomputes the key numbers, and returns `FAIL` with specific gaps.
 
 The repair round runs in the builder's conversation, so the context is already
 cached. The seal assembles the final message from tracked writes, a final
-`stat` of every expected path, the verdict, and the worker's last text. A model
-call is made only when the worker produced no usable closing text.
+`stat` of every expected path, the verdict, and the worker's last text.
 
 ## Documents where the libraries are
 
@@ -71,8 +68,8 @@ scanned sheet still needs vision, so `mode=image` renders the page for Claude,
 Gemini, and GPT models.
 
 `make_file` turns a JSON spec into a valid XLSX workbook, DOCX memo, or PDF
-report with the same libraries. The bytes go back over the protocol. The task
-image's packages never decide whether the format is possible.
+report with the same libraries. The task image's packages never decide whether
+the format is possible.
 
 ## Verification with a second context
 
@@ -83,7 +80,7 @@ the plan, and the deliverable paths, not the builder's tool history. That is the
 point: a reviewer who watched every step tends to agree with them.
 
 It returns one JSON object: `verdict`, `checked`, `gaps`, `values`. The harness
-accepts `PASS` only when the object parses and the verdict is `PASS`. Anything
+reads `PASS` from that object, or from a reply that starts with PASS; anything
 else is a repair round, up to `PLE_VERIFY_ROUNDS`.
 
 ## Budget, retries, and the seal
@@ -91,11 +88,12 @@ else is a repair round, up to `PLE_VERIFY_ROUNDS`.
 Every phase has an absolute deadline from `limits.agent_timeout_sec`. Model
 calls stop before the seal window. A cancelled task sends the last summary.
 
-The client retries 429, 5xx, and timeouts with backoff. It compacts the
-conversation at 72% of the context budget by stubbing old tool output and
-dropping old turns, and it retries once on a context-length 400. If an endpoint
-refuses `max_completion_tokens` or `reasoning_effort`, it drops that parameter
-and sends the call again. A refused assistant turn is dropped once, not fatal.
+The client retries 429 and 5xx with backoff; a timed-out call is retried at
+once. It compacts the conversation at 72% of the context budget by stubbing old
+tool output and dropping old turns, and it compacts and retries when the
+endpoint reports a full context. If an endpoint refuses `max_completion_tokens`
+or `reasoning_effort`, it drops that parameter and sends the call again. A
+refused assistant turn is dropped (at most twice), not fatal.
 
 ## Results
 

@@ -113,7 +113,7 @@ def main() -> None:
             "one model: google-cloud/claude-opus-5-5",
             "",
             "survey -> plan -> build -> verify -> repair -> seal",
-            "tools: bash, read, write, edit, make, extract, MCP",
+            "tools: bash, files, search, extract, make, MCP, notebook",
             "documents parsed and built in this container",
         ],
         BLUE,
