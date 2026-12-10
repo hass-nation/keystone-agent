@@ -735,6 +735,26 @@ def test_model_fallbacks() -> None:
     check("one retry per refused parameter", len(server.requests) == 3, str(len(server.requests)))
 
 
+def test_pptx() -> None:
+    import io
+
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(2))
+    box.text_frame.text = "Cooling water flush plan\nFlush at 1.5 m/s for 20 min"
+    buffer = io.BytesIO()
+    deck.save(buffer)
+    text = docs_extract.summarize("plan.pptx", buffer.getvalue())
+    check(
+        "pptx slide text",
+        "Cooling water flush plan" in text and "1.5 m/s" in text,
+        text[:300],
+    )
+
+
 def test_shape_and_deliverables() -> None:
     import io
     import zipfile
@@ -901,6 +921,7 @@ def main() -> int:
         test_builders()
         test_compaction()
         test_model_fallbacks()
+        test_pptx()
         test_shape_and_deliverables()
         test_tool_mask()
         test_end_to_end()

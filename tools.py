@@ -259,7 +259,7 @@ class Toolbox:
             result = await handler(args)
         except taskbridge.Cancelled:
             raise
-        except (taskbridge.TaskError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+        except Exception as exc:  # noqa: BLE001 - a tool must never end the task
             return ToolResult(f"error: {type(exc).__name__}: {exc}")
         if isinstance(result, str):
             result = ToolResult(result)

@@ -64,7 +64,7 @@ reported number. The tuning half has one, which is enough to debug it.
 
 ## Commands
 
-From the kit checkout, with the harness one level up from it:
+From the kit checkout (`<repo>/.ref/ple`), so the harness root is `../..`:
 
 ```bash
 # Tuning set, as often as needed.
