@@ -86,7 +86,10 @@ SCRIPT_TIMEOUT_SEC = 120
 
 
 async def run_scripts(
-    session: taskbridge.Session, manifest: Manifest, named: list[str]
+    session: taskbridge.Session,
+    manifest: Manifest,
+    checked: list[str],
+    named: set[str],
 ) -> list[str]:
     """Runs each named `.py` deliverable, because a grader may execute it.
 
@@ -96,7 +99,7 @@ async def run_scripts(
     say the grader runs it with arguments or from another folder.
     """
     issues: list[str] = []
-    for path in [p for p in named if p.lower().endswith(".py")][:3]:
+    for path in [p for p in checked if p.lower().endswith(".py")][:3]:
         folder, _, name = path.rpartition("/")
         command = (
             'PY=$(command -v python3 || command -v python); '
@@ -104,12 +107,15 @@ async def run_scripts(
             f"cd {shlex.quote(folder or '/')} && timeout {SCRIPT_TIMEOUT_SEC} "
             f'"$PY" {shlex.quote(name)}'
         )
+        kind = (
+            "the grader runs this script"
+            if path in named
+            else "this written script is not named by the task"
+        )
         try:
             result = await session.exec(command, timeout_sec=SCRIPT_TIMEOUT_SEC + 30)
         except taskbridge.TaskError as exc:
-            issues.append(
-                f"{path}: the grader runs this script, and it could not start ({exc})"
-            )
+            issues.append(f"{path}: {kind}; it could not start ({exc})")
             continue
         code = int(result.get("exit_code") or 0)
         if code == 0:
@@ -117,7 +123,7 @@ async def run_scripts(
         tail = (result.get("output") or "").strip()[-1200:]
         reason = "timed out" if code == 124 or result.get("timed_out") else f"exit {code}"
         issues.append(
-            f"{path}: the grader runs this script, and it failed ({reason}): "
+            f"{path}: {kind}; it failed ({reason}): "
             + (tail or "(no output)")
             + ". If the task runs it with arguments or from another folder, "
             "check that first."
@@ -148,7 +154,7 @@ async def check_written(session: taskbridge.Session, manifest: Manifest) -> list
             continue
         detail = "; ".join(report.problems[:4]) or report.summary
         issues.append(f"{path}: {detail}")
-    issues += await run_scripts(session, manifest, checked)
+    issues += await run_scripts(session, manifest, checked, set(named))
     return issues
 
 
