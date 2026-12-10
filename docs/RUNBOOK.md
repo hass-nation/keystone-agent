@@ -21,7 +21,7 @@ The kit imports `fcntl`, so it cannot run on Windows Python. Run it inside
 WSL 2, where Docker Desktop serves the same engine. Set that side up once:
 
 ```bash
-winget install --id Docker.DockerDesktop -e     # then start Docker Desktop
+winget install --id Docker.DockerDesktop -e     # asks for admin; then start it
 wsl --install -d Ubuntu                         # if the distro is absent
 wsl -d Ubuntu -- bash -lc '
   curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -33,8 +33,9 @@ wsl -d Ubuntu -- bash -lc '
 
 Turn on **Settings > Resources > WSL integration > Ubuntu** in Docker Desktop.
 `bash scripts/dev_run.sh` then moves itself into WSL: it passes `HF_TOKEN`,
-`MODEL_PROXY_URL` and `MODEL_PROXY_KEY` from the Windows shell, and reuses the
-Windows Hugging Face cache (`hf auth login`) when no token variable is set.
+`MODEL_PROXY_URL` and `MODEL_PROXY_KEY` from the Windows shell, and points
+`HF_HOME` at the Windows Hugging Face cache whenever that cache holds a token
+(`hf auth login` writes one).
 `WSL_DISTRO` (default `Ubuntu`) and `WSL_KIT` (default `~/ple`) change that.
 
 ## One command for the first gate

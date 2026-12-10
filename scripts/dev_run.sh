@@ -12,6 +12,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KIT="${KIT:-$ROOT/.ref/ple}"
 
+case "${1:-}" in
+  "" | --check | --full) ;;
+  *)
+    echo "usage: bash scripts/dev_run.sh [--check|--full]" >&2
+    exit 2
+    ;;
+esac
+
 # Windows runs the kit inside WSL: it imports fcntl, which Windows lacks. The
 # clone in .ref/ple belongs to the Windows Python, so WSL uses its own copy
 # (`WSL_KIT`, here `~/ple`, set up once as docs/RUNBOOK.md says).
@@ -39,9 +47,11 @@ case "$(uname -s)" in
       ENV_ARGS+=("HF_HOME=$CACHE_WSL")
     fi
     echo "Windows host: running the kit in WSL ($DISTRO, kit $WSL_HOME/ple)"
-    exec env MSYS2_ARG_CONV_EXCL='*' wsl -d "$DISTRO" -- \
-      env KIT="${WSL_KIT:-$WSL_HOME/ple}" "${ENV_ARGS[@]}" bash -lc \
-      "cd '$ROOT_WSL' && export PATH=\"\$HOME/.local/bin:\$PATH\" && bash scripts/dev_run.sh ${1:-}"
+    # Values travel as positional arguments: a Windows shell cannot export
+    # variables into a WSL process. scripts/wsl_inner.sh exports them.
+    LAUNCHER="$(wsl_ wslpath -a "$(cygpath -m "$ROOT/scripts/wsl_inner.sh")" | tr -d '\r')"
+    exec env MSYS2_ARG_CONV_EXCL='*' wsl -d "$DISTRO" -- bash "$LAUNCHER" \
+      "${WSL_KIT:-$WSL_HOME/ple}" "$ROOT_WSL" "${1:-}" "${ENV_ARGS[@]}"
     ;;
 esac
 # The tuning ids are copied from docs/DEV_SPLIT.md, which stays the owner.

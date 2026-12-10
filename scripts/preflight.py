@@ -19,7 +19,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-KIT = ROOT / ".ref" / "ple"
+# On Windows the dev run uses the kit inside WSL (scripts/dev_run.sh passes it
+# as KIT); elsewhere the clone next to this repository does the work.
+KIT = Path(os.environ.get("KIT") or ROOT / ".ref" / "ple")
 MIN_DISK_GB = 20
 ENDPOINT_GROUPS = (
     ("proxy", ("VERTEXAI_PROJECT", "MODEL_PROXY_URL", "MODEL_PROXY_KEY")),
