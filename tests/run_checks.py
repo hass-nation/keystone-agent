@@ -735,6 +735,54 @@ def test_model_fallbacks() -> None:
     check("one retry per refused parameter", len(server.requests) == 3, str(len(server.requests)))
 
 
+def test_shape_and_deliverables() -> None:
+    import io
+    import zipfile
+
+    import deliverables
+    from shape import classify
+    from tools import ALL_TOOLS
+
+    folder = classify("Write the memo into /app/files/ and explain the result.", ["/app/files/"])
+    check("folder deliverable is rubric", folder.kind == "rubric" and folder.final_message)
+    single = classify("Write the answer to out/report.md", ["out/report.md"])
+    check("file deliverable is checks", single.kind == "checks" and not single.final_message)
+    prose = classify("Reply with a short review of the design.", [])
+    check("prose-only task is rubric", prose.kind == "rubric" and prose.final_message)
+    bad = io.BytesIO()
+    with zipfile.ZipFile(bad, "w") as archive:
+        archive.writestr("../escape.txt", "x")
+    report = deliverables.inspect("submission.zip", bad.getvalue())
+    check("zip traversal is a problem", not report.ok, report.summary)
+    names = [tool["function"]["name"] for tool in ALL_TOOLS]
+    check("check_deliverable is registered", "check_deliverable" in names, str(names))
+
+
+def test_tool_mask() -> None:
+    from agent_config import Config
+    from tools import ALL_TOOLS, permitted
+
+    def config(**extra):
+        return Config(
+            model="m",
+            effort=None,
+            max_output_tokens=1,
+            context_tokens=1,
+            result_chars=1,
+            vision=False,
+            verify_rounds=0,
+            **extra,
+        )
+
+    names = [
+        tool["function"]["name"]
+        for tool in permitted(ALL_TOOLS, config(tools=frozenset({"bash"})))
+    ]
+    check("tool mask keeps only named tools", names == ["bash"], str(names))
+    plain = config()
+    check("empty mask keeps every tool", len(permitted(ALL_TOOLS, plain)) == len(ALL_TOOLS))
+
+
 def test_end_to_end() -> None:
     model = MockModel()
     mcp = MockMcp()
@@ -837,6 +885,8 @@ def main() -> int:
         test_builders()
         test_compaction()
         test_model_fallbacks()
+        test_shape_and_deliverables()
+        test_tool_mask()
         test_end_to_end()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

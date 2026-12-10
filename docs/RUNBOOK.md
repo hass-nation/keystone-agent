@@ -46,6 +46,16 @@ uv run python eval/run.py --artifacts ../..      # optional: regrade committed f
 cd ../.. && git add -A && git commit -m "dev artifacts"
 ```
 
+Analyze a run into tables for the writeup:
+
+```bash
+.venv/bin/python scripts/analyze_run.py runs/<name>-<time> --artifacts artifacts \
+  --out docs/figures/run_summary.md --csv docs/figures/run_summary.csv
+```
+
+The 18/11 tuning and held-out split is in `docs/DEV_SPLIT.md`. Tune on the 18,
+then read the 11 once, after the code is frozen.
+
 If a single task fails or scores nothing, rerun only it:
 
 ```bash

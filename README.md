@@ -13,7 +13,7 @@ serve.py          binds 0.0.0.0:$PORT and hands each task to harness.solve
 harness.py        survey -> plan -> build -> verify -> repair -> seal
 agent.py          model client, tool loop, retries, context compaction
 agent_config.py   settings shared by the loop and the toolbox
-tools.py          bash, read/write/edit/make, search, extract, MCP tools
+tools.py          bash, read/write/edit/make, check, search, extract, MCP tools
 docs_extract.py   PDF/DOCX/XLSX/PPTX/DXF/IFC parsing (runs in the harness container)
 docs_build.py     XLSX/DOCX/PDF building (same container, so format never blocks)
 prompts.py        planner, worker, verifier, and closing-summary prompts
@@ -70,6 +70,7 @@ frame all work.
 | `PLE_CONTEXT_TOKENS` | 150000 | Compaction starts at 72% of this |
 | `PLE_RESULT_CHARS` | 20000 | Tool output kept in context |
 | `PLE_VERIFY_ROUNDS` | 2 | Verify/repair rounds |
+| `PLE_TOOLS` | all | Comma-separated tool names to keep, for ablations |
 | `PLE_VISION` | on for Claude/Gemini/GPT | Render PDF pages as images |
 
 ## Run on the dev set

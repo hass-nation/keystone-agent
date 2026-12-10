@@ -11,6 +11,9 @@ DOCX  {"title": "...", "blocks": [{"type": "heading", "text": "...", "level": 1}
         {"type": "paragraph", "text": "..."}, {"type": "bullets", "items": [...]},
         {"type": "table", "rows": [[...]], "header": true}, {"type": "pagebreak"}]}
 PDF   the same block shape as DOCX.
+
+`patch()` copies a template workbook or memo and applies field edits, so the
+sheet names, styles, formulas, and headings of the template survive.
 """
 
 from __future__ import annotations
@@ -249,3 +252,187 @@ def build(fmt: str, spec: dict[str, Any]) -> bytes:
     if not isinstance(spec, dict):
         raise ValueError("spec must be a JSON object")
     return builder(spec)
+
+
+PATCH_KEYS = ("cells", "sheet_names", "append_rows", "replace")
+
+
+def patch(name: str, source: bytes, edits: dict[str, Any]) -> bytes:
+    """Copies a template file and applies edits, keeping its formatting.
+
+    XLSX: `cells` sets values and keeps each cell style, `sheet_names` renames,
+    `append_rows` adds rows after the last non-empty one, and `replace` rewrites
+    cell strings. DOCX: `replace` rewrites paragraph and table-cell text.
+    """
+    if not isinstance(edits, dict):
+        raise ValueError("edits must be a JSON object")
+    unknown = sorted(set(edits) - set(PATCH_KEYS))
+    if unknown:
+        raise ValueError(
+            "unknown edit key(s): "
+            + ", ".join(unknown)
+            + "; use "
+            + ", ".join(PATCH_KEYS)
+        )
+    lowered = name.lower()
+    if lowered.endswith(".xlsx"):
+        return _patch_xlsx(source, edits)
+    if lowered.endswith(".docx"):
+        return _patch_docx(source, edits)
+    raise ValueError(f"patch supports .xlsx and .docx templates, not {name}")
+
+
+def _sheet(book: Any, name: str) -> Any:
+    """Returns a worksheet by name, or raises an error that names the sheet."""
+    if not name:
+        raise ValueError("a sheet edit needs a sheet name")
+    if name not in book.sheetnames:
+        raise ValueError(
+            f"template has no sheet named {name!r}; it has: "
+            + ", ".join(book.sheetnames)
+        )
+    return book[name]
+
+
+def _last_row(ws: Any) -> int:
+    """Returns the number of the last row that holds a value."""
+    last = 0
+    for row in ws.iter_rows():
+        if any(cell.value not in (None, "") for cell in row):
+            last = row[0].row
+    return last
+
+
+def _patch_xlsx(source: bytes, edits: dict[str, Any]) -> bytes:
+    """Applies the edits to a workbook and returns the new bytes."""
+    from openpyxl import load_workbook
+
+    try:
+        book = load_workbook(io.BytesIO(source))
+    except Exception as exc:  # noqa: BLE001 - any parser error means a bad file
+        raise ValueError(f"not a readable xlsx template: {exc}") from exc
+
+    for item in edits.get("cells") or []:
+        if not isinstance(item, dict):
+            raise ValueError("each cells edit must be an object")
+        cell = str(item.get("cell") or "").strip().upper()
+        if not cell:
+            raise ValueError("a cells edit needs a cell such as B4")
+        ws = _sheet(book, str(item.get("sheet") or ""))
+        # Setting the value only keeps the cell's style, number format included.
+        ws[cell].value = item.get("value")
+
+    for item in edits.get("sheet_names") or []:
+        if not isinstance(item, dict):
+            raise ValueError("each sheet_names edit must be an object")
+        old = str(item.get("from") or "")
+        new = str(item.get("to") or "")
+        if not new:
+            raise ValueError("a sheet_names edit needs a new name")
+        if len(new) > 31:
+            raise ValueError(f"sheet name {new!r} is longer than 31 characters")
+        if new in book.sheetnames and new != old:
+            raise ValueError(f"template already has a sheet named {new!r}")
+        _sheet(book, old).title = new
+
+    for item in edits.get("append_rows") or []:
+        if not isinstance(item, dict):
+            raise ValueError("each append_rows edit must be an object")
+        ws = _sheet(book, str(item.get("sheet") or ""))
+        start = _last_row(ws) + 1
+        for offset, row in enumerate(item.get("rows") or []):
+            if not isinstance(row, list):
+                raise ValueError("append_rows rows must be lists of values")
+            for column, value in enumerate(row, start=1):
+                ws.cell(row=start + offset, column=column, value=value)
+
+    for item in edits.get("replace") or []:
+        if not isinstance(item, dict):
+            raise ValueError("each replace edit must be an object")
+        find = str(item.get("find") or "")
+        if not find:
+            raise ValueError("a replace edit needs a non-empty find text")
+        new_text = str(item.get("replace") or "")
+        hits = 0
+        for ws in book.worksheets:
+            for row in ws.iter_rows():
+                for cell in row:
+                    value = cell.value
+                    if (
+                        isinstance(value, str)
+                        and not value.startswith("=")
+                        and find in value
+                    ):
+                        cell.value = value.replace(find, new_text)
+                        hits += 1
+        if not hits:
+            raise ValueError(
+                f"replace found no cell text matching {find!r}; the template "
+                "does not say what the task expects"
+            )
+
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _replace_in_paragraph(paragraph: Any, find: str, new: str) -> int:
+    """Rewrites text in a paragraph, keeping run formatting where it can."""
+    hits = 0
+    for run in paragraph.runs:
+        if find in run.text:
+            hits += run.text.count(find)
+            run.text = run.text.replace(find, new)
+    if hits:
+        return hits
+    # The text may be split across runs: rewrite it as one run, keep the first
+    # run's formatting, and empty the others so nothing is duplicated.
+    if find in paragraph.text:
+        hits += paragraph.text.count(find)
+        replaced = paragraph.text.replace(find, new)
+        runs = paragraph.runs
+        if runs:
+            runs[0].text = replaced
+            for run in runs[1:]:
+                run.text = ""
+        else:
+            paragraph.add_run(replaced)
+    return hits
+
+
+def _patch_docx(source: bytes, edits: dict[str, Any]) -> bytes:
+    """Rewrites memo text and returns the new bytes."""
+    from docx import Document
+
+    for key in ("cells", "sheet_names", "append_rows"):
+        if edits.get(key):
+            raise ValueError(f"{key} is only supported for xlsx templates")
+    try:
+        document = Document(io.BytesIO(source))
+    except Exception as exc:  # noqa: BLE001 - any parser error means a bad file
+        raise ValueError(f"not a readable docx template: {exc}") from exc
+
+    for item in edits.get("replace") or []:
+        if not isinstance(item, dict):
+            raise ValueError("each replace edit must be an object")
+        find = str(item.get("find") or "")
+        if not find:
+            raise ValueError("a replace edit needs a non-empty find text")
+        new_text = str(item.get("replace") or "")
+        hits = 0
+        for paragraph in document.paragraphs:
+            hits += _replace_in_paragraph(paragraph, find, new_text)
+        for table in document.tables:
+            for row in table.rows:
+                for cell in row.cells:
+                    for paragraph in cell.paragraphs:
+                        hits += _replace_in_paragraph(paragraph, find, new_text)
+        if not hits:
+            raise ValueError(
+                f"replace found no text matching {find!r}; the template "
+                "does not say what the task expects"
+            )
+
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()

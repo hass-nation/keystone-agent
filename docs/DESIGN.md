@@ -47,11 +47,35 @@ task and a 20-minute task use the same code with different shares.
 key is needed. The planner and verifier get read-only tools, which removes the
 risk that a reviewer "fixes" a file while checking it.
 
-**Deterministic seal.** The last summary is assembled from tracked writes, a
-final `stat` of every expected path (this catches files created through bash),
-the reviewer verdict, and the worker's last message. A model call is only made
+**Deterministic seal.** The last summary is assembled from tracked writes, a final
+`stat` of every expected path (this catches files created through bash), the
+reviewer verdict, and the worker's last message. A model call is only made
 when the worker produced no usable closing text, and its output is accepted
 only if it looks like a summary.
+
+**Route by the graded shape.** `shape.py` reads the task text and the paths it
+names. A folder deliverable means a rubric grader reads the whole folder, so the
+worker also writes a memo: basis of design, assumptions, recomputable numbers,
+a file index, and the gaps that remain. A single file deliverable means a
+checker reads one file, so the worker spends its time on that file. The shape
+only changes the brief, never the answer.
+
+**Open every deliverable before the reviewer does.** `deliverables.py` checks
+the bytes the harness wrote: zip members and paths, workbook sheets and formulas,
+memo length, PDF pages, Python syntax, IFC header and footer. A file that does
+not open fails the round even when the model says PASS, and the repair message
+names the field. The check reads at most 9 MB, because the protocol caps
+`read_file` at 10 MB.
+
+**Patch templates instead of rebuilding them.** `make_file` takes an optional
+`template` path and applies cell, sheet, row, or text edits to a copy. Graders
+compare sheet names, formulas, headers, and revision blocks, and those survive
+only if the harness copies the file it was given.
+
+**Make ablations a runtime switch.** `PLE_TOOLS` masks the tool list, and
+`PLE_VERIFY_ROUNDS`, `PLE_EFFORT`, and `PLE_CONTEXT_TOKENS` cover the rest. A
+tool ablation therefore needs no code change, and one commit can produce every
+run, which keeps a single artifacts set valid.
 
 ## Failure modes this targets
 
@@ -74,6 +98,7 @@ Each is a one-line change or env var, so the dev-set score can be attributed:
 1. `PLE_VERIFY_ROUNDS=0` vs `2`: value of independent verification.
 2. Remove `extract` from `ALL_TOOLS`: cost of reading drawings as raw text.
 3. Remove the early-write reminder (step 14): partial credit on timed-out tasks.
+   Remove a tool with `PLE_TOOLS` (for example `PLE_TOOLS=bash,read_file,write_file`).
 4. `PLE_EFFORT=high` vs `max`: score per dollar and per hour.
 5. Same harness on two model families (for example
    `google-cloud/claude-opus-5-5` and `google-cloud/gemini-4-argon`), with the

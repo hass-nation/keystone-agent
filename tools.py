@@ -14,6 +14,7 @@ from typing import Any
 
 import taskbridge
 
+import deliverables
 import docs_build
 import docs_extract
 from agent_config import Config
@@ -123,17 +124,31 @@ MAKE = _fn(
     "[[...]]}]} (a string starting with '=' is a formula); DOCX and PDF {\"title\",\"blocks\":"
     "[{\"type\":\"heading\",\"text\",\"level\"}|{\"type\":\"paragraph\",\"text\"}|"
     "{\"type\":\"bullets\",\"items\":[...]}|{\"type\":\"table\",\"rows\":[[...]],"
-    "\"header\":true}|{\"type\":\"pagebreak\"}]}.",
+    "\"header\":true}|{\"type\":\"pagebreak\"}]}. To fill a template the task gives you, set "
+    "template to its path and put the cell, sheet, append, or replace edits in spec.",
     {
         "path": {"type": "string", "description": "Destination path with the right extension."},
         "format": {
             "type": "string",
             "enum": ["xlsx", "docx", "pdf"],
-            "description": "File format to build.",
+            "description": "File format to build; not needed with template.",
         },
-        "spec": {"type": "object", "description": "Content spec for the format."},
+        "spec": {"type": "object", "description": "Content spec, or edits when template is set."},
+        "template": {
+            "type": "string",
+            "description": "Path of an XLSX or DOCX template to copy and edit.",
+        },
     },
-    ["path", "format", "spec"],
+    ["path", "spec"],
+)
+
+CHECK = _fn(
+    "check_deliverable",
+    "Open a file you wrote and report whether it is a usable deliverable: zip members, workbook "
+    "sheets and formulas, memo length, PDF pages, Python syntax, IFC header. Run it on every "
+    "deliverable before you finish.",
+    {"path": {"type": "string", "description": "Deliverable path."}},
+    ["path"],
 )
 
 EXTRACT = _fn(
@@ -182,13 +197,14 @@ MCP_CALL = _fn(
     ["tool", "arguments"],
 )
 
-READ_ONLY = [BASH, READ, LIST, SEARCH, EXTRACT, MCP_TOOLS, MCP_CALL]
+READ_ONLY = [BASH, READ, LIST, SEARCH, EXTRACT, CHECK, MCP_TOOLS, MCP_CALL]
 ALL_TOOLS = [
     BASH,
     READ,
     WRITE,
     EDIT,
     MAKE,
+    CHECK,
     LIST,
     SEARCH,
     EXTRACT,
@@ -196,6 +212,13 @@ ALL_TOOLS = [
     MCP_TOOLS,
     MCP_CALL,
 ]
+
+
+def permitted(tools: list[dict[str, Any]], cfg: Config) -> list[dict[str, Any]]:
+    """Drops tools disabled with PLE_TOOLS; an empty mask keeps every tool."""
+    if not cfg.tools:
+        return tools
+    return [t for t in tools if t["function"]["name"] in cfg.tools]
 
 
 def clip(text: str, limit: int) -> str:
@@ -227,6 +250,8 @@ class Toolbox:
     async def call(self, name: str, args: dict[str, Any]) -> ToolResult:
         """Dispatches one tool call, turning every failure into model-readable text."""
         self.calls += 1
+        if self.cfg.tools and name not in self.cfg.tools:
+            return ToolResult(f"error: tool {name} is disabled for this run")
         handler = getattr(self, f"_{name}", None)
         if handler is None:
             return ToolResult(f"error: there is no tool named {name}")
@@ -293,12 +318,30 @@ class Toolbox:
 
     async def _make_file(self, args: dict[str, Any]) -> str:
         path = str(args["path"])
-        fmt = str(args.get("format") or "").lower()
-        data = docs_build.build(fmt, args.get("spec") or {})
+        spec = args.get("spec") or {}
+        if not isinstance(spec, dict):
+            return "error: spec must be a JSON object"
+        template = str(args.get("template") or "")
+        if template:
+            source = await self.session.read_file(template)
+            fmt = template.rsplit(".", 1)[-1].lower()
+            data = docs_build.patch(template, source, spec)
+        else:
+            fmt = str(args.get("format") or path.rsplit(".", 1)[-1]).lower()
+            data = docs_build.build(fmt, spec)
         size = await self.session.write_file(path, data)
         self.writes += 1
         self.manifest.record(path, size)
-        return f"wrote {size:,} bytes of {fmt} to {path}"
+        source_note = f" from {template}" if template else ""
+        return f"wrote {size:,} bytes of {fmt} to {path}{source_note}"
+
+    async def _check_deliverable(self, args: dict[str, Any]) -> str:
+        path = str(args["path"])
+        raw = await self.session.read_file(path)
+        report = deliverables.inspect(path, raw)
+        lines = [f"{path}: {'ok' if report.ok else 'PROBLEM'}", report.summary]
+        lines += [f"- {problem}" for problem in report.problems[:12]]
+        return "\n".join(lines)
 
     async def _edit_file(self, args: dict[str, Any]) -> str:
         path = str(args["path"])

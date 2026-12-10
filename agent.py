@@ -246,7 +246,9 @@ class Agent:
                 break
             if _tokens(messages) > self.cfg.context_tokens * 0.72:
                 await self._compact(messages)
-            wrapping = left < 150
+            # A short task must still get tools on its first calls, or the
+            # model can never write a file. Wrap only after a few steps.
+            wrapping = left < 150 and steps > 2
             if wrapping and messages[-1].get("role") != "user":
                 messages.append({"role": "user", "content": WRAP})
             try:

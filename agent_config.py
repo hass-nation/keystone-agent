@@ -7,6 +7,7 @@ object without importing each other.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 
 
@@ -21,6 +22,9 @@ class Config:
     result_chars: int
     vision: bool
     verify_rounds: int
+    # Tool names to keep; empty means every tool. PLE_TOOLS makes tool
+    # ablations a runtime switch, so one code state serves every run.
+    tools: frozenset[str] = frozenset()
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -48,4 +52,9 @@ class Config:
             vision=any(key in lowered for key in ("claude", "gemini", "gpt"))
             and os.environ.get("PLE_VISION") != "0",
             verify_rounds=int(os.environ.get("PLE_VERIFY_ROUNDS", "2")),
+            tools=frozenset(
+                part
+                for part in re.split(r"[\s,]+", os.environ.get("PLE_TOOLS", ""))
+                if part
+            ),
         )

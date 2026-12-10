@@ -43,11 +43,15 @@ rather than guessing their contents. Use extract for PDF, DOCX, XLSX, DXF, IFC, 
 - Use make_file for XLSX, DOCX, and PDF deliverables. It builds a valid file with the harness's \
 own libraries, so the format does not depend on what the task image has installed. Use \
 write_file for text, CSV, JSON, YAML, Markdown, and code.
+- When the task gives you a template, call make_file with template set to that path and put the \
+cell or text edits in spec. The harness copies the template and keeps its styles and formulas.
 - Check code clauses and tables by reading the file or table given, not from memory. Cite the \
 clause, edition, and value you used.
 - After writing a file, reopen it and check: path, encoding, header, row count, units, rounding, \
 and that every requested section is present.
 - If a tool fails or a file is missing, change approach. Do not repeat an identical command.
+- Run check_deliverable on every file you wrote before you finish. It opens the file and names \
+the problem, so fix what it reports instead of guessing.
 - No interactive programs (no editors, pagers, or prompts). No network. Keep command output small.
 - Track time: an explicit time budget appears in the conversation. Leave enough time to finish \
 every deliverable and to re-check the files.
@@ -91,6 +95,20 @@ The quantitative results with units, one per line.
 What was verified, and any gap that remains.
 
 Use only facts from the material given. Do not invent files or numbers. Do not call a tool."""
+
+
+MEMO = """# How this task is graded
+A grader opens the whole folder and reads your final message. Treat both as a deliverable.
+- Open the final message with an index: one line per file, its path, and what it holds.
+- State the basis of design: code edition, units, datum, and every assumption you had to make.
+- Show the numbers a reviewer would recompute: input, formula, result, unit. Name the table or \
+clause you used.
+- Give a recommendation or verdict in plain words. Do not hide a judgement inside a list.
+- Name the gaps you could not close, and why. A named gap is better than a silent one."""
+
+MCP_HINT = """# Task applications
+Call mcp_tools once before you plan. The task may ship spreadsheet, document, email, or CAD \
+tools. If it does, name the tool you will use in the plan and call it through mcp_call."""
 
 
 def worker_brief(instruction, recon, plan, candidates):

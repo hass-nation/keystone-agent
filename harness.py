@@ -15,12 +15,24 @@ import re
 import shlex
 import time
 
+import deliverables
 import taskbridge
 from agent import Agent, Model
 from agent_config import Config
-from prompts import PLANNER, SEAL, VERIFIER, WORKER, seal_brief, verifier_brief, worker_brief
+from prompts import (
+    MEMO,
+    MCP_HINT,
+    PLANNER,
+    SEAL,
+    VERIFIER,
+    WORKER,
+    seal_brief,
+    verifier_brief,
+    worker_brief,
+)
+from shape import Shape, classify
 from state import Manifest, phases
-from tools import ALL_TOOLS, READ_ONLY, Toolbox
+from tools import ALL_TOOLS, READ_ONLY, Toolbox, permitted
 
 # One shell survey of the task container. It runs before any model call, so the
 # first prompt already contains the real file list and the available tooling.
@@ -68,6 +80,35 @@ async def probe_paths(
         if len(parts) == 2 and parts[0].isdigit():
             found[parts[1]] = int(parts[0])
     return found
+
+
+async def check_written(session: taskbridge.Session, manifest: Manifest) -> list[str]:
+    """Opens every deliverable and returns the ones that are not usable."""
+    issues: list[str] = []
+    for path in list(manifest.written)[:12]:
+        # read_file caps at 10 MB; a bigger file is left to the verifier.
+        if manifest.written.get(path, 0) > 9_000_000:
+            continue
+        try:
+            raw = await session.read_file(path)
+        except taskbridge.TaskError as exc:
+            issues.append(f"{path}: cannot be read ({exc})")
+            continue
+        report = deliverables.inspect(path, raw)
+        if report.ok:
+            continue
+        detail = "; ".join(report.problems[:4]) or report.summary
+        issues.append(f"{path}: {detail}")
+    return issues
+
+
+def shape_note(figure: Shape) -> str:
+    """Explains to the planner how this task is graded."""
+    lines = [f"# Deliverable shape\nGraded as: {figure.kind}."]
+    lines += [f"- {reason}" for reason in figure.reasons]
+    if figure.final_message:
+        lines.append("- The grader also reads the final message: write it as a memo.")
+    return "\n".join(lines) + "\n\n"
 
 
 def _verdict(raw: str) -> tuple[bool, str]:
@@ -119,16 +160,19 @@ async def solve(session: taskbridge.Session) -> str:
     horizon = session.time_left() or 6 * 3600
     plan = phases(horizon, start)
     manifest = Manifest(session.instruction, session.workdir)
+    figure = classify(session.instruction, manifest.candidates)
     toolbox = Toolbox(session, manifest, cfg)
     model = Model(cfg, session)
     worker = Agent(session, cfg, model, toolbox, "build")
+    tools_allowed = permitted(ALL_TOOLS, cfg)
+    read_only = permitted(READ_ONLY, cfg)
     summary = ""
     verdict_text = ""
     final = ""
 
     await session.log(
         f"keystone: model={cfg.model} effort={cfg.effort} horizon={int(horizon)}s "
-        f"deliverables={manifest.candidates[:6]}"
+        f"shape={figure.kind} deliverables={manifest.candidates[:6]}"
     )
     try:
         survey = await recon(session)
@@ -151,21 +195,31 @@ async def solve(session: taskbridge.Session) -> str:
                         + survey
                         + "\n\n# Possible deliverable paths in the task text\n"
                         + (manifest.candidates_text() or "(none spotted)")
+                        + "\n\n"
+                        + shape_note(figure)
+                        + MCP_HINT
                     ),
                 },
             ]
-            plan_text = await planner.run(messages, plan["plan"].end, READ_ONLY, max_steps=24)
+            plan_text = await planner.run(messages, plan["plan"].end, read_only, max_steps=24)
             await session.log(f"keystone: plan\n{plan_text[:2500]}")
 
         brief = worker_brief(
             session.instruction, survey, plan_text or "(no separate plan)", manifest.candidates
         )
+        if figure.final_message:
+            brief += "\n\n" + MEMO
         conversation = [
             {"role": "system", "content": WORKER.format(workdir=session.workdir)},
             {"role": "user", "content": brief},
         ]
-        summary = await worker.run(conversation, plan["build"].end, ALL_TOOLS, final=True)
+        summary = await worker.run(conversation, plan["build"].end, tools_allowed, final=True)
         await session.log(f"keystone: build done, files={list(manifest.written)[:10]}")
+        issues = await check_written(session, manifest)
+        await session.log(
+            "keystone: deliverable check\n"
+            + ("\n".join(f"- {issue}" for issue in issues) or "every file opens")
+        )
 
         for round_number in range(cfg.verify_rounds):
             now = time.monotonic()
@@ -182,11 +236,23 @@ async def solve(session: taskbridge.Session) -> str:
                     "role": "user",
                     "content": verifier_brief(
                         session.instruction, plan_text, manifest.files_text(), summary
+                    )
+                    + (
+                        "\n\n# Harness deliverable check\n"
+                        + "\n".join(f"- {issue}" for issue in issues)
+                        if issues
+                        else ""
                     ),
                 },
             ]
-            verdict = await reviewer.run(messages, review_deadline, READ_ONLY, max_steps=40)
+            verdict = await reviewer.run(messages, review_deadline, read_only, max_steps=40)
             passed, verdict_text = _verdict(verdict)
+            if issues:
+                # A file that does not open is a failure, whatever the model says.
+                passed = False
+                verdict_text += "\n\n# Harness deliverable check\n" + "\n".join(
+                    f"- {issue}" for issue in issues
+                )
             await session.log(
                 f"keystone: verify{round_number + 1} {'PASS' if passed else 'FAIL'}\n"
                 f"{verdict_text[:1500]}"
@@ -205,9 +271,12 @@ async def solve(session: taskbridge.Session) -> str:
                 }
             )
             summary = (
-                await worker.run(conversation, plan["seal"].end - 60, ALL_TOOLS, final=True)
+                await worker.run(
+                    conversation, plan["seal"].end - 60, tools_allowed, final=True
+                )
                 or summary
             )
+            issues = await check_written(session, manifest)
 
         # Close with a summary that lists the files even if the model is silent.
         if len(summary.strip()) < 40 and plan["seal"].end - time.monotonic() > 90:
