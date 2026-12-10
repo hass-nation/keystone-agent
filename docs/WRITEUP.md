@@ -153,8 +153,8 @@ uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python tests/run_checks.py
 ```
 
-The dev run uses the competition kit: `uv run python eval/run.py ../keystone`
-from the kit checkout, then `uv run python -m kit artifacts ../keystone`. The
+The dev run uses the competition kit: `uv run python eval/run.py ../..`
+from the kit checkout, then `uv run python -m kit artifacts ../..`. The
 harness is unchanged after the run; `artifacts/manifest.json` records the hash
 of every harness file.
 
