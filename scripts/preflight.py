@@ -38,7 +38,7 @@ class Check:
 
 
 def run(*args: str) -> tuple[bool, str]:
-    """Runs a command and returns whether it succeeded and its first output line."""
+    """Runs a command and returns whether it succeeded and its output."""
     try:
         result = subprocess.run(
             args, capture_output=True, text=True, timeout=90, check=False
@@ -54,7 +54,12 @@ def main() -> int:
 
     ok = sys.version_info >= (3, 10)
     checks.append(
-        Check("python", ok, sys.version.split()[0], "install Python 3.12")
+        Check(
+            "python",
+            ok,
+            sys.version.split()[0],
+            "install Python 3.12",
+        )
     )
 
     docker = shutil.which("docker")
@@ -64,7 +69,10 @@ def main() -> int:
         )
     else:
         ok, detail = run("docker", "info", "--format", "{{.ServerVersion}}")
-        first = detail.splitlines()[0] if detail else "daemon not reachable"
+        if detail:
+            first = detail.splitlines()[0]
+        else:
+            first = "running" if ok else "daemon not reachable"
         checks.append(Check("docker", ok, first, "start Docker Desktop"))
 
     harbor = shutil.which("harbor")
@@ -77,7 +85,9 @@ def main() -> int:
         )
     )
 
-    kit_ok = (KIT / "eval" / "run.py").is_file() and (KIT / "kit" / "spec.py").is_file()
+    kit_ok = (KIT / "eval" / "run.py").is_file() and (
+        KIT / "kit" / "spec.py"
+    ).is_file()
     checks.append(
         Check(
             "kit",
@@ -87,13 +97,29 @@ def main() -> int:
         )
     )
 
+    done, uv = run("uv", "--version")
+    checks.append(
+        Check(
+            "uv",
+            done,
+            uv.splitlines()[0] if uv else "not on PATH",
+            "install uv: https://docs.astral.sh/uv/getting-started/installation/",
+        )
+    )
+
     status_ok, status = run("git", "-C", str(ROOT), "status", "--porcelain")
-    dirty = bool(status) if status_ok else "unknown"
+    if not status_ok:
+        tree_ok, tree_detail = False, "git status failed"
+    elif status:
+        tree_ok = False
+        tree_detail = f"{len(status.splitlines())} uncommitted changes"
+    else:
+        tree_ok, tree_detail = True, "clean"
     checks.append(
         Check(
             "clean tree",
-            status_ok and not status,
-            "clean" if status_ok and not status else f"{len(status.splitlines())} changes",
+            tree_ok,
+            tree_detail,
             "commit or stash before a dev run; the kit hashes the harness",
         )
     )
@@ -129,19 +155,30 @@ def main() -> int:
     )
 
     named = next(
-        (name for name, keys in ENDPOINT_GROUPS if all(os.environ.get(k) for k in keys)),
+        (
+            name
+            for name, keys in ENDPOINT_GROUPS
+            if all(os.environ.get(key) for key in keys)
+        ),
         "",
     )
     missing = {
         name: [key for key in keys if not os.environ.get(key)]
         for name, keys in ENDPOINT_GROUPS
     }
+    if named:
+        endpoint_detail = named
+    else:
+        endpoint_detail = "; ".join(
+            f"{name} missing {', '.join(keys)}" for name, keys in missing.items()
+        )
     checks.append(
         Check(
             "model endpoint",
             bool(named),
-            named or "; ".join(f"{name} missing {', '.join(keys)}" for name, keys in missing.items()),
-            "export VERTEXAI_PROJECT, MODEL_PROXY_URL, MODEL_PROXY_KEY and start the proxy",
+            endpoint_detail,
+            "export VERTEXAI_PROJECT, MODEL_PROXY_URL and MODEL_PROXY_KEY, then "
+            "start the proxy",
         )
     )
 

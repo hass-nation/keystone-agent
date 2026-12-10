@@ -11,9 +11,35 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KIT="$ROOT/.ref/ple"
-PY="${PYTHON:-python3}"
+# The tuning ids are copied from docs/DEV_SPLIT.md, which stays the owner.
 PILOT="data-hall-mep-routing,fire-test-validation-memo,eor-review-corrections,data-center-site-model"
 TUNE="data-hall-mep-routing,data-hall-mep-routing-offset,fire-test-validation-memo,les-mesh-resolution,cooling-water-flush-plan,eor-review-corrections,wind-diaphragm-shear,seismic-diaphragm-shear,landscape-sheet-revision,data-center-site-model,footing-settlement-verification,fill-compaction-acceptance,emergency-spillway-check,solar-supplemental-review,mv-conveyance-study,division-26-specifications,pre-application-capacity-response,backfeed-energization-reply"
+
+pick_python() {
+  local candidate
+  for candidate in "${PYTHON:-}" python3 python \
+                   "$ROOT/.venv/bin/python" "$ROOT/.venv/Scripts/python.exe"; do
+    [ -n "$candidate" ] || continue
+    if "$candidate" -c "import sys" >/dev/null 2>&1; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PY="$(pick_python)" || {
+  echo "error: no Python 3 interpreter found; set PYTHON=/path/to/python" >&2
+  exit 2
+}
+
+analyze() {
+  local name="$1"
+  "$PY" "$ROOT/scripts/analyze_run.py" "$KIT/runs/$name" \
+    --artifacts "$ROOT/artifacts" \
+    --out "$ROOT/docs/figures/${name}_summary.md" \
+    --csv "$ROOT/docs/figures/${name}_summary.csv"
+}
 
 "$PY" "$ROOT/scripts/preflight.py"
 if [ "${1:-}" = "--check" ]; then
@@ -28,20 +54,14 @@ echo "== pilot: four tasks, one of each graded shape"
 uv run python eval/run.py "$ROOT" --out runs/pilot --tasks "$PILOT"
 
 echo "== analysis"
-"$PY" "$ROOT/scripts/analyze_run.py" "$KIT/runs/pilot" \
-  --artifacts "$ROOT/artifacts" \
-  --out "$ROOT/docs/figures/pilot_summary.md" \
-  --csv "$ROOT/docs/figures/pilot_summary.csv"
+analyze pilot
 
 if [ "${1:-}" = "--full" ]; then
   echo "== tuning set: 18 tasks"
   uv run python eval/run.py "$ROOT" --out runs/tune --tasks "$TUNE"
-  "$PY" "$ROOT/scripts/analyze_run.py" "$KIT/runs/tune" \
-    --artifacts "$ROOT/artifacts" \
-    --out "$ROOT/docs/figures/tune_summary.md" \
-    --csv "$ROOT/docs/figures/tune_summary.csv"
+  analyze tune
 fi
 
 echo "== next"
 echo "Read the pilot table. Fix crashes before more spend."
-echo "Then: the 11 held-out tasks in docs/DEV_SPLIT.md, once, after the freeze."
+echo "Then run the 11 held-out tasks once, after the freeze (docs/DEV_SPLIT.md)."
