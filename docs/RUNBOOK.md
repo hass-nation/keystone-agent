@@ -15,6 +15,28 @@ Do not create or edit it by hand.
   (`VERTEXAI_PROJECT`, `MODEL_PROXY_URL`, `MODEL_PROXY_KEY`) or a personal
   OpenAI/Anthropic/Gemini key, or a vLLM server.
 
+### Windows
+
+The kit imports `fcntl`, so it cannot run on Windows Python. Run it inside
+WSL 2, where Docker Desktop serves the same engine. Set that side up once:
+
+```bash
+winget install --id Docker.DockerDesktop -e     # then start Docker Desktop
+wsl --install -d Ubuntu                         # if the distro is absent
+wsl -d Ubuntu -- bash -lc '
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+  git clone https://github.com/google-research/ple ~/ple
+  cd ~/ple && uv sync
+  uv tool install "harbor==0.20.0" --with websockets'
+```
+
+Turn on **Settings > Resources > WSL integration > Ubuntu** in Docker Desktop.
+`bash scripts/dev_run.sh` then moves itself into WSL: it passes `HF_TOKEN`,
+`MODEL_PROXY_URL` and `MODEL_PROXY_KEY` from the Windows shell, and reuses the
+Windows Hugging Face cache (`hf auth login`) when no token variable is set.
+`WSL_DISTRO` (default `Ubuntu`) and `WSL_KIT` (default `~/ple`) change that.
+
 ## One command for the first gate
 
 ```bash
@@ -22,6 +44,8 @@ bash scripts/dev_run.sh --check   # preflight only, spends nothing
 bash scripts/dev_run.sh           # kit check, four-task pilot, analysis
 bash scripts/dev_run.sh --full    # pilot, then the 18 tuning tasks
 ```
+
+On Windows this command continues inside WSL (see [Windows](#windows)).
 
 `scripts/preflight.py` names every missing gate and the command that closes it.
 It prints no secret values.

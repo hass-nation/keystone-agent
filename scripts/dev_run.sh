@@ -10,7 +10,40 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-KIT="$ROOT/.ref/ple"
+KIT="${KIT:-$ROOT/.ref/ple}"
+
+# Windows runs the kit inside WSL: it imports fcntl, which Windows lacks. The
+# clone in .ref/ple belongs to the Windows Python, so WSL uses its own copy
+# (`WSL_KIT`, here `~/ple`, set up once as docs/RUNBOOK.md says).
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*)
+    DISTRO="${WSL_DISTRO:-Ubuntu}"
+    # Git Bash rewrites `/mnt/...` arguments into Windows paths, so paths are
+    # converted here and the rewrite is switched off for every wsl call.
+    wsl_() { MSYS2_ARG_CONV_EXCL='*' wsl -d "$DISTRO" -- "$@"; }
+    ROOT_WSL="$(wsl_ wslpath -a "$(cygpath -m "$ROOT")" | tr -d '\r')"
+    WSL_HOME="$(wsl_ bash -lc 'printf %s "$HOME"' | tr -d '\r')"
+    ENV_ARGS=()
+    for name in HF_TOKEN HUGGING_FACE_HUB_TOKEN MODEL_PROXY_URL \
+                MODEL_PROXY_KEY VERTEXAI_PROJECT MODEL_API_KEY \
+                ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY; do
+      if [ -n "${!name:-}" ]; then
+        ENV_ARGS+=("$name=${!name}")
+      fi
+    done
+    # The Windows Hugging Face cache holds the token `hf auth login` saved, and
+    # its path needs converting (`C:\\...` means nothing inside WSL).
+    CACHE="$(cygpath -u "${HF_HOME:-$HOME/.cache/huggingface}")"
+    if [ -f "$CACHE/token" ]; then
+      CACHE_WSL="$(wsl_ wslpath -a "$(cygpath -m "$CACHE")" | tr -d '\r')"
+      ENV_ARGS+=("HF_HOME=$CACHE_WSL")
+    fi
+    echo "Windows host: running the kit in WSL ($DISTRO, kit $WSL_HOME/ple)"
+    exec env MSYS2_ARG_CONV_EXCL='*' wsl -d "$DISTRO" -- \
+      env KIT="${WSL_KIT:-$WSL_HOME/ple}" "${ENV_ARGS[@]}" bash -lc \
+      "cd '$ROOT_WSL' && export PATH=\"\$HOME/.local/bin:\$PATH\" && bash scripts/dev_run.sh ${1:-}"
+    ;;
+esac
 # The tuning ids are copied from docs/DEV_SPLIT.md, which stays the owner.
 PILOT="data-hall-mep-routing,fire-test-validation-memo,eor-review-corrections,data-center-site-model"
 TUNE="data-hall-mep-routing,data-hall-mep-routing-offset,fire-test-validation-memo,les-mesh-resolution,cooling-water-flush-plan,eor-review-corrections,wind-diaphragm-shear,seismic-diaphragm-shear,landscape-sheet-revision,data-center-site-model,footing-settlement-verification,fill-compaction-acceptance,emergency-spillway-check,solar-supplemental-review,mv-conveyance-study,division-26-specifications,pre-application-capacity-response,backfeed-energization-reply"

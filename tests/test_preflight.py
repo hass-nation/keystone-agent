@@ -41,6 +41,11 @@ def stubbed(kit: Path):
     module.KIT = kit
     module.shutil.which = lambda name: f"/stub/{name}"
     module.run = lambda *args: (True, "" if args[0] == "git" else "stub")
+    # The host's free space is not the test's subject, and CI runs on small
+    # runners too.
+    module.shutil.disk_usage = lambda path: type(
+        "Usage", (), {"total": 0, "used": 0, "free": 100 * 1024**3}
+    )()
     return module
 
 

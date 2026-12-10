@@ -37,6 +37,25 @@ class Check:
     fix: str = ""
 
 
+def hf_token() -> tuple[bool, str]:
+    """Returns whether a Hugging Face token is set or cached, and where.
+
+    `huggingface_hub` reads HF_TOKEN, then HUGGING_FACE_HUB_TOKEN, then a
+    cached token, so a machine that ran `hf auth login` needs no variable.
+    """
+    for name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+        if os.environ.get(name):
+            return True, f"{name} set"
+    cache = Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface")
+    for candidate in (cache / "token", Path.home() / ".huggingface" / "token"):
+        try:
+            if candidate.is_file() and candidate.read_text(encoding="utf-8").strip():
+                return True, "cached token"
+        except OSError:
+            continue
+    return False, "unset"
+
+
 def run(*args: str) -> tuple[bool, str]:
     """Runs a command and returns whether it succeeded and its output."""
     try:
@@ -144,13 +163,14 @@ def main() -> int:
         )
     )
 
-    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    found, how = hf_token()
     checks.append(
         Check(
             "HF_TOKEN",
-            bool(token),
-            "set" if token else "unset",
-            "create a read token at huggingface.co/settings/tokens and export HF_TOKEN",
+            found,
+            how,
+            "run `hf auth login`, or export a read token from "
+            "huggingface.co/settings/tokens as HF_TOKEN",
         )
     )
 
