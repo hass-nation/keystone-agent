@@ -11,6 +11,8 @@ DOCX  {"title": "...", "blocks": [{"type": "heading", "text": "...", "level": 1}
         {"type": "paragraph", "text": "..."}, {"type": "bullets", "items": [...]},
         {"type": "table", "rows": [[...]], "header": true}, {"type": "pagebreak"}]}
 PDF   the same block shape as DOCX.
+ZIP   {"members": [{"path": "submission/readme.txt", "text": "..."},
+                   {"path": "data.bin", "b64": "..."}]}
 
 `patch()` copies a template workbook or memo and applies field edits, so the
 sheet names, styles, formulas, and headings of the template survive.
@@ -241,14 +243,81 @@ def build_pdf(spec: dict[str, Any]) -> bytes:
     return page.bytes()
 
 
-BUILDERS = {"xlsx": build_xlsx, "docx": build_docx, "pdf": build_pdf}
+def build_zip(spec: dict[str, Any]) -> bytes:
+    """Builds a zip from text or base64 members, with fixed timestamps.
+
+    Spec: {"members": [{"path": "submission/a.csv", "text": "..."} |
+    {"path": "b.bin", "b64": "..."}]}. A member is text or base64, never
+    both. Paths are relative and cannot point outside the archive, because a
+    grader opens the archive and a traversal path is refused there.
+    """
+    import base64
+    import binascii
+    import zipfile
+
+    members = spec.get("members")
+    if not isinstance(members, list) or not members:
+        raise ValueError("a zip needs a non-empty members list")
+    seen: set[str] = set()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for member in members:
+            if not isinstance(member, dict):
+                raise ValueError("each zip member must be an object")
+            name = str(member.get("path") or "").strip()
+            raw = name.replace("\\", "/").split("/")
+            parts = [part for part in raw if part and part != "."]
+            if (
+                not parts
+                or name.startswith("/")
+                or ".." in raw
+                or ":" in parts[0]
+            ):
+                raise ValueError(
+                    f"zip member path {name!r} must stay inside the archive"
+                )
+            clean = "/".join(parts)
+            if clean in seen:
+                raise ValueError(f"zip member path {clean!r} appears twice")
+            seen.add(clean)
+            has_text = "text" in member
+            has_b64 = "b64" in member
+            if has_text == has_b64:
+                raise ValueError(
+                    f"zip member {clean!r} needs exactly one of text or b64"
+                )
+            if has_text:
+                data = str(member["text"]).encode("utf-8")
+            else:
+                try:
+                    data = base64.b64decode(str(member["b64"]), validate=True)
+                except (binascii.Error, ValueError) as exc:
+                    raise ValueError(
+                        f"zip member {clean!r} is not valid base64: {exc}"
+                    ) from exc
+            info = zipfile.ZipInfo(clean, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, data)
+        comment = str(spec.get("comment") or "").strip()
+        if comment:
+            archive.comment = comment.encode("utf-8")[:60000]
+    return out.getvalue()
+
+
+BUILDERS = {
+    "xlsx": build_xlsx,
+    "docx": build_docx,
+    "pdf": build_pdf,
+    "zip": build_zip,
+}
 
 
 def build(fmt: str, spec: dict[str, Any]) -> bytes:
     """Dispatches on format and returns the file bytes."""
     builder = BUILDERS.get(fmt.lower())
     if builder is None:
-        raise ValueError(f"unsupported format {fmt}; use xlsx, docx, or pdf")
+        raise ValueError(f"unsupported format {fmt}; use xlsx, docx, pdf, or zip")
     if not isinstance(spec, dict):
         raise ValueError("spec must be a JSON object")
     return builder(spec)

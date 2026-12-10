@@ -28,10 +28,16 @@ for Claude, Gemini, and GPT models.
 
 **Build deliverables where the libraries are.** `make_file` turns a JSON spec
 into a valid XLSX workbook (sheets, formulas, bold header), DOCX memo (title,
-headings, paragraphs, bullets, tables), or PDF report with the same block list.
-The bytes go over the protocol, so the task image's packages never decide
-whether the format is possible. This matters most on electrical and mechanical
-tasks, where the hand-over is usually a workbook, memo, or report.
+headings, paragraphs, bullets, tables), PDF report with the same block list, or
+ZIP archive (text, base64, or a file the harness already wrote). The bytes go
+over the protocol, so the task image's packages never decide whether the format
+is possible. This matters most on the checks tasks, where the hand-over is
+usually a zip of workbooks, and on the rubric tasks, where it is a memo.
+
+**Treat a `.py` deliverable as a program.** When the task asks for a script, a
+grader runs it without arguments. The worker prompt says so, and
+`check_deliverable` compiles the file, so a syntax error is caught before the
+end of the task.
 
 **Generic deliverable detection.** `state.py` scans the task text for paths with
 extensions a grader reads. The list is offered to the planner and used by the

@@ -40,9 +40,13 @@ rounding rule, and code edition it names. Re-read the deliverable section before
 ten tool calls), then improve it. Never leave the only copy in your head.
 - Inspect source data directly: open drawings, spreadsheets, specs, and models with your tools \
 rather than guessing their contents. Use extract for PDF, DOCX, XLSX, DXF, IFC, CSV, and images.
-- Use make_file for XLSX, DOCX, and PDF deliverables. It builds a valid file with the harness's \
-own libraries, so the format does not depend on what the task image has installed. Use \
-write_file for text, CSV, JSON, YAML, Markdown, and code.
+- Use make_file for XLSX, DOCX, PDF, and ZIP deliverables. It builds a valid file with the \
+harness's own libraries, so the format does not depend on what the task image has installed. \
+Write a zip early and keep its member paths exactly as the task names them. Use write_file \
+for text, CSV, JSON, YAML, Markdown, and code.
+- If a deliverable ends in .py, a grader runs it: make it run with no arguments, import only \
+the standard library, read the inputs in the container, and write every output the task names. \
+Do not leave it calling an interactive program or the network.
 - When the task gives you a template, call make_file with template set to that path and put the \
 cell or text edits in spec. The harness copies the template and keeps its styles and formulas.
 - Check code clauses and tables by reading the file or table given, not from memory. Cite the \

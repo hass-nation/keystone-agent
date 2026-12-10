@@ -41,9 +41,10 @@ tests/            mock evaluator + mock model; runs the whole protocol locally
   a DOCX spec, an XLSX schedule, a DXF sheet, or an IFC model becomes text even
   when the task image has no parser at all.
 * **Builds the deliverable, not only the text.** `make_file` writes a valid
-  XLSX workbook, DOCX memo, or PDF report from a JSON spec using the harness's
-  own openpyxl, python-docx, and PyMuPDF. A task image without those libraries
-  is no longer a reason to fail a spreadsheet deliverable.
+  XLSX workbook, DOCX memo, PDF report, or ZIP archive from a JSON spec using
+  the harness's own openpyxl, python-docx, PyMuPDF, and `zipfile`. A task image
+  without those libraries is no longer a reason to fail a spreadsheet or zip
+  deliverable. A `.py` deliverable is treated as a program the grader runs.
 * **Writes deliverables before it is done thinking.** The prompt requires a
   minimal valid file at every requested path within the first tool calls, and
   the harness reminds the model if nothing was written. A timeout still leaves

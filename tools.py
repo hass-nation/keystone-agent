@@ -7,6 +7,7 @@ happens in the harness container (see docs_extract.py).
 
 from __future__ import annotations
 
+import base64
 import json
 import shlex
 from dataclasses import dataclass, field
@@ -118,19 +119,22 @@ SEARCH = _fn(
 
 MAKE = _fn(
     "make_file",
-    "Build a valid XLSX workbook, DOCX memo, or PDF report in the harness and write it to the "
-    "task container. Use it whenever the task asks for a spreadsheet, Word document, or PDF: "
-    "the task image may have no writer library. Specs: XLSX {\"sheets\":[{\"name\",\"rows\":"
-    "[[...]]}]} (a string starting with '=' is a formula); DOCX and PDF {\"title\",\"blocks\":"
-    "[{\"type\":\"heading\",\"text\",\"level\"}|{\"type\":\"paragraph\",\"text\"}|"
-    "{\"type\":\"bullets\",\"items\":[...]}|{\"type\":\"table\",\"rows\":[[...]],"
-    "\"header\":true}|{\"type\":\"pagebreak\"}]}. To fill a template the task gives you, set "
-    "template to its path and put the cell, sheet, append, or replace edits in spec.",
+    "Build a valid XLSX workbook, DOCX memo, PDF report, or ZIP archive in the harness and "
+    "write it to the task container. Use it whenever the task asks for a spreadsheet, Word "
+    "document, PDF, or zip: the task image may have no writer library. Specs: XLSX "
+    "{\"sheets\":[{\"name\",\"rows\":[[...]]}]} (a string starting with '=' is a formula); "
+    "DOCX and PDF {\"title\",\"blocks\":[{\"type\":\"heading\",\"text\",\"level\"}|"
+    "{\"type\":\"paragraph\",\"text\"}|{\"type\":\"bullets\",\"items\":[...]}|"
+    "{\"type\":\"table\",\"rows\":[[...]],\"header\":true}|{\"type\":\"pagebreak\"}]}; "
+    "ZIP {\"members\":[{\"path\":\"submission/a.csv\",\"text\":\"...\"}]}, each member "
+    "with text, b64, or source (a path you already wrote in the container). "
+    "To fill a template the task gives you, set template to its path and "
+    "put the cell, sheet, append, or replace edits in spec.",
     {
         "path": {"type": "string", "description": "Destination path with the right extension."},
         "format": {
             "type": "string",
-            "enum": ["xlsx", "docx", "pdf"],
+            "enum": ["xlsx", "docx", "pdf", "zip"],
             "description": "File format to build; not needed with template.",
         },
         "spec": {"type": "object", "description": "Content spec, or edits when template is set."},
@@ -328,12 +332,40 @@ class Toolbox:
             data = docs_build.patch(template, source, spec)
         else:
             fmt = str(args.get("format") or path.rsplit(".", 1)[-1]).lower()
+            if fmt == "zip":
+                spec = await self._zip_spec(spec)
             data = docs_build.build(fmt, spec)
         size = await self.session.write_file(path, data)
         self.writes += 1
         self.manifest.record(path, size)
         source_note = f" from {template}" if template else ""
         return f"wrote {size:,} bytes of {fmt} to {path}{source_note}"
+
+    async def _zip_spec(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """Replaces {"source": path} zip members with that file's bytes as b64.
+
+        A workbook or report the harness wrote earlier can go into the archive
+        without the model copying its bytes. A source file may be up to the
+        protocol's 10 MB read limit.
+        """
+        members = spec.get("members")
+        if not isinstance(members, list):
+            return spec
+        resolved: list[Any] = []
+        for member in members:
+            if not isinstance(member, dict) or "source" not in member:
+                resolved.append(member)
+                continue
+            if "text" in member or "b64" in member:
+                raise ValueError(
+                    "a zip member uses source or text/b64, not more than one"
+                )
+            source = str(member.get("source") or "")
+            raw = await self.session.read_file(source)
+            item = {key: value for key, value in member.items() if key != "source"}
+            item["b64"] = base64.b64encode(raw).decode("ascii")
+            resolved.append(item)
+        return {**spec, "members": resolved}
 
     async def _check_deliverable(self, args: dict[str, Any]) -> str:
         path = str(args["path"])
