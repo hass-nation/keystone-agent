@@ -1,6 +1,6 @@
 # Keystone: ship a file before you think
 
-**Repository:** ⟨https://github.com/…/keystone⟩ · **Commit:** ⟨40-character SHA⟩
+**Repository:** https://github.com/hass-nation/keystone-agent · **Commit:** ⟨40-character SHA⟩
 **Model:** `google-cloud/claude-opus-5-5` · **Dev score:** ⟨0.00⟩ / 1.00 over 29 tasks
 **Local judge:** Claude Opus 5.5, the competition judge. ⟨Change this line if the run used the fallback.⟩
 
@@ -147,7 +147,7 @@ rounds, or a second model as a reviewer.⟩
 ## Reproduction
 
 ```bash
-git clone ⟨repo⟩ && cd keystone
+git clone https://github.com/hass-nation/keystone-agent && cd keystone-agent
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python tests/run_checks.py
