@@ -35,9 +35,10 @@ is possible. This matters most on the checks tasks, where the hand-over is
 usually a zip of workbooks, and on the rubric tasks, where it is a memo.
 
 **Treat a `.py` deliverable as a program.** When the task asks for a script, a
-grader runs it without arguments. The worker prompt says so, and
-`check_deliverable` compiles the file, so a syntax error is caught before the
-end of the task.
+grader runs it without arguments. The worker prompt says so, `check_deliverable`
+compiles the file, and after the build the harness runs each named script in
+its folder with a 120 s timeout. A crash, a missing import, or a missing output
+becomes a repair item instead of a silent zero.
 
 **Generic deliverable detection.** `state.py` scans the task text for paths with
 extensions a grader reads. The list is offered to the planner and used by the

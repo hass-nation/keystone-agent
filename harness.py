@@ -82,6 +82,49 @@ async def probe_paths(
     return found
 
 
+SCRIPT_TIMEOUT_SEC = 120
+
+
+async def run_scripts(
+    session: taskbridge.Session, manifest: Manifest, named: list[str]
+) -> list[str]:
+    """Runs each named `.py` deliverable, because a grader may execute it.
+
+    A script that compiles can still fail on an import or on a missing output.
+    It runs in its own folder with a bounded timeout. Only a non-zero exit is
+    reported, with enough output for the model to judge the cause; the task may
+    say the grader runs it with arguments or from another folder.
+    """
+    issues: list[str] = []
+    for path in [p for p in named if p.lower().endswith(".py")][:3]:
+        folder, _, name = path.rpartition("/")
+        command = (
+            'PY=$(command -v python3 || command -v python); '
+            '[ -n "$PY" ] || { echo "no python interpreter on PATH"; exit 127; }; '
+            f"cd {shlex.quote(folder or '/')} && timeout {SCRIPT_TIMEOUT_SEC} "
+            f'"$PY" {shlex.quote(name)}'
+        )
+        try:
+            result = await session.exec(command, timeout_sec=SCRIPT_TIMEOUT_SEC + 30)
+        except taskbridge.TaskError as exc:
+            issues.append(
+                f"{path}: the grader runs this script, and it could not start ({exc})"
+            )
+            continue
+        code = int(result.get("exit_code") or 0)
+        if code == 0:
+            continue
+        tail = (result.get("output") or "").strip()[-1200:]
+        reason = "timed out" if code == 124 or result.get("timed_out") else f"exit {code}"
+        issues.append(
+            f"{path}: the grader runs this script, and it failed ({reason}): "
+            + (tail or "(no output)")
+            + ". If the task runs it with arguments or from another folder, "
+            "check that first."
+        )
+    return issues
+
+
 async def check_written(session: taskbridge.Session, manifest: Manifest) -> list[str]:
     """Opens the named deliverables and returns the ones that are not usable.
 
@@ -89,8 +132,9 @@ async def check_written(session: taskbridge.Session, manifest: Manifest) -> list
     round; when the task names no file, every written file is a deliverable.
     """
     named = [path for path in manifest.candidates if path in manifest.written]
+    checked = named or list(manifest.written)
     issues: list[str] = []
-    for path in (named or list(manifest.written))[:12]:
+    for path in checked[:12]:
         # read_file caps at 10 MB; a bigger file is left to the verifier.
         if manifest.written.get(path, 0) > 9_000_000:
             continue
@@ -104,6 +148,7 @@ async def check_written(session: taskbridge.Session, manifest: Manifest) -> list
             continue
         detail = "; ".join(report.problems[:4]) or report.summary
         issues.append(f"{path}: {detail}")
+    issues += await run_scripts(session, manifest, checked)
     return issues
 
 

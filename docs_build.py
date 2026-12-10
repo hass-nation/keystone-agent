@@ -249,7 +249,8 @@ def build_zip(spec: dict[str, Any]) -> bytes:
     Spec: {"members": [{"path": "submission/a.csv", "text": "..."} |
     {"path": "b.bin", "b64": "..."}]}. A member is text or base64, never
     both. Paths are relative and cannot point outside the archive, because a
-    grader opens the archive and a traversal path is refused there.
+    grader opens the archive and a traversal path is refused there. A
+    `source` key is resolved by the caller (tools._zip_spec), never here.
     """
     import base64
     import binascii
@@ -270,11 +271,17 @@ def build_zip(spec: dict[str, Any]) -> bytes:
             if (
                 not parts
                 or name.startswith("/")
+                or name.endswith("/")
                 or ".." in raw
                 or ":" in parts[0]
             ):
                 raise ValueError(
-                    f"zip member path {name!r} must stay inside the archive"
+                    f"zip member path {name!r} must name a file inside the archive"
+                )
+            if "source" in member:
+                raise ValueError(
+                    f"zip member {name!r}: source is resolved by make_file, "
+                    "not build_zip"
                 )
             clean = "/".join(parts)
             if clean in seen:

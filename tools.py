@@ -127,7 +127,8 @@ MAKE = _fn(
     "{\"type\":\"paragraph\",\"text\"}|{\"type\":\"bullets\",\"items\":[...]}|"
     "{\"type\":\"table\",\"rows\":[[...]],\"header\":true}|{\"type\":\"pagebreak\"}]}; "
     "ZIP {\"members\":[{\"path\":\"submission/a.csv\",\"text\":\"...\"}]}, each member "
-    "with text, b64, or source (a path you already wrote in the container). "
+    "with text, b64, or source (a path you already wrote; source must be under 10 MB, "
+    "else pack it with bash and add it there). "
     "To fill a template the task gives you, set template to its path and "
     "put the cell, sheet, append, or replace edits in spec.",
     {
@@ -361,7 +362,13 @@ class Toolbox:
                     "a zip member uses source or text/b64, not more than one"
                 )
             source = str(member.get("source") or "")
-            raw = await self.session.read_file(source)
+            try:
+                raw = await self.session.read_file(source)
+            except taskbridge.TaskError as exc:
+                raise ValueError(
+                    f"cannot read source {source}: {exc}. A source file must be "
+                    "under 10 MB; pack a bigger one with bash instead"
+                ) from exc
             item = {key: value for key, value in member.items() if key != "source"}
             item["b64"] = base64.b64encode(raw).decode("ascii")
             resolved.append(item)
