@@ -26,14 +26,13 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Check the shell scripts
         run: |
-          for f in scripts/dev_run.sh scripts/wsl_inner.sh; do
-            bash -n "$f"
-          done
+          for f in scripts/*.sh; do bash -n "$f"; done
       - name: Run the local suites
         run: |
           for f in tests/run_checks.py tests/stress_checks.py tests/test_shape.py \
                    tests/test_deliverables.py tests/test_patch.py \
-                   tests/test_analyze_run.py tests/test_preflight.py; do
+                   tests/test_analyze_run.py tests/test_preflight.py \
+                   tests/test_wsl_inner.py; do
             echo "== $f"
             python "$f"
           done
@@ -49,9 +48,7 @@ jobs:
       - name: Check the shell scripts
         shell: bash
         run: |
-          for f in scripts/dev_run.sh scripts/wsl_inner.sh; do
-            bash -n "$f"
-          done
+          for f in scripts/*.sh; do bash -n "$f"; done
       - name: Run the preflight test
         shell: bash
         run: python tests/test_preflight.py

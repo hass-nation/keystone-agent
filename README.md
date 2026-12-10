@@ -13,10 +13,10 @@ competition protocol.
 
 ## Status
 
-The harness is complete, and every local suite passes. The dev-set
-`artifacts/` are not generated yet: a run needs Docker, the competition kit,
-and a model endpoint. `docs/RUNBOOK.md` has the commands. Until the artifacts
-exist, the entry is not submittable.
+The harness is feature-complete, and every local suite passes, but it has not
+run on the dev set yet. The dev-set `artifacts/` are missing: a run needs
+Docker, the competition kit, and a model endpoint. `docs/RUNBOOK.md` has the
+commands. Until the artifacts exist, the entry is not submittable.
 
 ```
 submission.yaml   entry name, target model, install and serve commands
@@ -72,6 +72,8 @@ names every missing gate and the command that closes it:
 ```bash
 bash scripts/dev_run.sh --check
 ```
+
+`--check` exits 1 while any gate is closed.
 
 The test starts a mock evaluator that speaks the real protocol, a mock
 OpenAI-compatible model that plays planner, worker, and verifier, and asserts
