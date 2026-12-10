@@ -18,6 +18,9 @@ PATH_RE = re.compile(
 )
 SKIP_PREFIX = ("http://", "https://", "www.", "git@")
 SKIP_NAMES = {"e.g.md", "i.e.md"}
+# A folder a grader may read whole, such as /app/files/ or /filesystem/.
+FOLDER_RE = re.compile(r"(?<![\w:/.-])((?:/[\w@%+=(),\[\]-]+){1,6}/)")
+SKIP_FOLDERS = {"/dev/", "/proc/", "/sys/"}
 
 
 @dataclass
@@ -27,6 +30,7 @@ class Manifest:
     instruction: str
     workdir: str
     candidates: list[str] = field(default_factory=list)
+    folders: list[str] = field(default_factory=list)
     existing: set[str] = field(default_factory=set)
     written: dict[str, int] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
@@ -46,6 +50,22 @@ class Manifest:
             self.candidates.append(path)
             if len(self.candidates) >= 12:
                 break
+        for match in FOLDER_RE.finditer(self.instruction):
+            path = match.group(1)
+            before = self.instruction[max(0, match.start() - 60) : match.start()]
+            if "://" in before or path in SKIP_FOLDERS or len(path) > 120:
+                continue
+            key = path.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            self.folders.append(path)
+            if len(self.folders) >= 8:
+                break
+
+    def paths(self) -> list[str]:
+        """Returns every path the task names: files first, then folders."""
+        return [*self.candidates, *self.folders]
 
     def record(self, path: str, size: int) -> None:
         """Records a successful write, keyed by the path the model used."""

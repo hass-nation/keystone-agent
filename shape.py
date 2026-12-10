@@ -15,6 +15,7 @@ response, review, or narrative is a rubric task. Nothing here is task-specific.
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Sequence
 
 # Nouns that mark a task whose answer is prose, not a data file.
@@ -83,7 +84,7 @@ def classify(instruction: str, candidates: Sequence[str]) -> Shape:
             reasons=tuple(reasons[:3]),
         )
     text = instruction.lower()
-    mentioned = [word for word in PROSE_WORDS if word in text]
+    mentioned = [word for word in PROSE_WORDS if re.search(rf"\b{word}\b", text)]
     if mentioned:
         return Shape(
             kind="rubric",

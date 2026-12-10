@@ -102,6 +102,14 @@ Required figures:
 Also state the judge model used for local dev scores if it was not a frontier
 model.
 
+## Follow-ups not started yet
+
+These need the dev run or the competition rules, so they wait:
+
+* Judge noise: regrade one artifacts set three times with `--regrade`, then report the spread.
+* A second model on 10 stratified tasks from `docs/DEV_SPLIT.md`, not on the full set.
+* The rules on a second entry (`docs/rules.md`). Read them before spending any time on it.
+
 ## Fair play
 
 No task-specific branches, no answer lookup, no precomputed deliverables.

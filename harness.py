@@ -83,9 +83,14 @@ async def probe_paths(
 
 
 async def check_written(session: taskbridge.Session, manifest: Manifest) -> list[str]:
-    """Opens every deliverable and returns the ones that are not usable."""
+    """Opens the named deliverables and returns the ones that are not usable.
+
+    Only paths the task names are checked. A scratch file must not fail the
+    round; when the task names no file, every written file is a deliverable.
+    """
+    named = [path for path in manifest.candidates if path in manifest.written]
     issues: list[str] = []
-    for path in list(manifest.written)[:12]:
+    for path in (named or list(manifest.written))[:12]:
         # read_file caps at 10 MB; a bigger file is left to the verifier.
         if manifest.written.get(path, 0) > 9_000_000:
             continue
@@ -133,9 +138,18 @@ def _verdict(raw: str) -> tuple[bool, str]:
     return cleaned.startswith("PASS"), text[:4000]
 
 
-def summary_from(manifest: Manifest, verdict: str, agent_text: str) -> str:
+def summary_from(
+    manifest: Manifest,
+    verdict: str,
+    agent_text: str,
+    issues: list[str] | None = None,
+) -> str:
     """Builds a closing summary that always names every delivered file."""
     parts = ["## Delivered files\n" + manifest.files_text()]
+    if issues:
+        parts.append(
+            "## Deliverable check\n" + "\n".join(f"- {item}" for item in issues[:8])
+        )
     if agent_text.strip():
         parts.append("## Engineer's summary\n" + agent_text.strip()[:6000])
     if verdict.strip():
@@ -160,7 +174,7 @@ async def solve(session: taskbridge.Session) -> str:
     horizon = session.time_left() or 6 * 3600
     plan = phases(horizon, start)
     manifest = Manifest(session.instruction, session.workdir)
-    figure = classify(session.instruction, manifest.candidates)
+    figure = classify(session.instruction, manifest.paths())
     toolbox = Toolbox(session, manifest, cfg)
     model = Model(cfg, session)
     worker = Agent(session, cfg, model, toolbox, "build")
@@ -168,6 +182,7 @@ async def solve(session: taskbridge.Session) -> str:
     read_only = permitted(READ_ONLY, cfg)
     summary = ""
     verdict_text = ""
+    issues: list[str] = []
     final = ""
 
     await session.log(
@@ -322,7 +337,9 @@ async def solve(session: taskbridge.Session) -> str:
             )
         except Exception:  # a cancelled session must still yield a summary
             pass
-        final = summary_from(manifest, verdict_text, summary or session.final_message)
+        final = summary_from(
+            manifest, verdict_text, summary or session.final_message, issues
+        )
 
     print(f"keystone: done, files={list(manifest.written)}", flush=True)
     await session.log(final[:2000])

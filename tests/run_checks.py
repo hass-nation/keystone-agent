@@ -757,6 +757,22 @@ def test_shape_and_deliverables() -> None:
     names = [tool["function"]["name"] for tool in ALL_TOOLS]
     check("check_deliverable is registered", "check_deliverable" in names, str(names))
 
+    from harness import summary_from
+    from state import Manifest
+
+    manifest = Manifest(
+        "Write the memo and the workbook into /app/files/ and explain the result.", "/app"
+    )
+    check("manifest spots a folder", manifest.folders == ["/app/files/"], str(manifest.folders))
+    routed = classify(manifest.instruction, manifest.paths())
+    check(
+        "a folder task routes to rubric",
+        routed.kind == "rubric" and routed.final_message,
+        str(routed),
+    )
+    text = summary_from(Manifest("x", "/app"), "", "done", ["out/a.zip: empty"])
+    check("summary names a failed check", "out/a.zip" in text, text[:200])
+
 
 def test_tool_mask() -> None:
     from agent_config import Config
