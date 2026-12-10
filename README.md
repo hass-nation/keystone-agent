@@ -1,11 +1,22 @@
 # Keystone
 
+[![checks](https://github.com/hass-nation/keystone-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/hass-nation/keystone-agent/actions/workflows/checks.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](requirements.txt)
+
 A staged agent harness for [Physical-Engineering's Last Exam](https://ple-bench.com/)
 (Kaggle: `physical-engineerings-last-exam`).
 
 Keystone runs as a WebSocket server, solves one long-horizon engineering task per
 connection, and reports progress, token usage, and a closing summary over the
 competition protocol.
+
+## Status
+
+The harness is complete, and every local suite passes. The dev-set
+`artifacts/` are not generated yet: a run needs Docker, the competition kit,
+and a model endpoint. `docs/RUNBOOK.md` has the commands. Until the artifacts
+exist, the entry is not submittable.
 
 ```
 submission.yaml   entry name, target model, install and serve commands
@@ -55,6 +66,13 @@ uv pip install --python .venv/bin/python -r requirements.txt   # .venv/Scripts o
 .venv/bin/python tests/run_checks.py
 ```
 
+On Windows, use `.venv/Scripts/python.exe` for the same command. The preflight
+names every missing gate and the command that closes it:
+
+```bash
+bash scripts/dev_run.sh --check
+```
+
 The test starts a mock evaluator that speaks the real protocol, a mock
 OpenAI-compatible model that plays planner, worker, and verifier, and asserts
 that commands, document extraction, repairs, usage reports, and the `done`
@@ -75,6 +93,22 @@ frame all work.
 
 ## Run on the dev set
 
-`artifacts/` is **not generated yet**: it must come from
-`eval/run.py` with the competition kit, Docker, Harbor, and a model endpoint.
-See `docs/RUNBOOK.md` for the exact commands and the submission checklist.
+`artifacts/` is **not generated yet**: it must come from `eval/run.py` with the
+competition kit, Docker, Harbor, and a model endpoint. On Windows the kit runs
+inside WSL, because it imports `fcntl`. `docs/RUNBOOK.md` has the setup and the
+submission checklist; `bash scripts/dev_run.sh` runs the checks, a four-task
+pilot, and the analysis.
+
+```bash
+bash scripts/dev_run.sh          # kit check, pilot, analysis
+bash scripts/dev_run.sh --full   # pilot, then the 18 tuning tasks
+```
+
+## Where to read next
+
+| File | What it holds |
+|---|---|
+| `docs/DESIGN.md` | Why the stages, the parsers, and the budget work this way |
+| `docs/RUNBOOK.md` | Setup, the dev run, and the submission checklist |
+| `docs/DEV_SPLIT.md` | The 18 tuning tasks and the 11 held-out tasks |
+| `docs/WRITEUP.md` | Draft competition writeup |

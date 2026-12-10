@@ -20,11 +20,18 @@ Keystone is a competition entry for Physical-Engineering's Last Exam. Read
 ## Checks before pushing
 
 ```bash
+bash scripts/dev_run.sh --check               # host gates, spends nothing
 .venv/bin/python tests/run_checks.py          # local protocol + parsing checks
-cd .ref/ple && uv run python -m kit check ../..   # needs Docker
-uv run python eval/run.py ../..               # writes artifacts/
-uv run python -m kit artifacts ../..
+bash scripts/dev_run.sh                       # kit check + four-task pilot
 ```
+
+On Windows the dev-run script moves itself into WSL, because the kit imports
+`fcntl`; `scripts/wsl_inner.sh` carries the paths and settings across. Run the
+Python suites with `.venv/Scripts/python.exe` there.
+
+A full dev run needs Docker, `HF_TOKEN` or `hf auth login`, and a model
+endpoint (`MODEL_PROXY_URL`, `MODEL_PROXY_KEY`). `bash scripts/dev_run.sh
+--full` adds the 18 tuning tasks before `artifacts/` is written.
 
 ## Coding conventions
 

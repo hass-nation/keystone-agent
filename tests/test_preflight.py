@@ -86,7 +86,9 @@ def main() -> int:
                 code = stubbed(kit).main()
             text = out.getvalue()
             check("partial proxy exits 1", code == 1, text)
-            check("partial proxy names the missing key", "MODEL_PROXY_URL" in text, text)
+            check(
+                "partial proxy names the missing key", "MODEL_PROXY_URL" in text, text
+            )
     finally:
         for key, value in saved.items():
             if value is None:

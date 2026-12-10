@@ -2,7 +2,8 @@ name: checks
 
 # The competition runs the harness in a Linux container. These tests prove the
 # published commit installs and solves the mock task on Linux, not only on the
-# author's machine.
+# author's machine. The Windows job covers the dev-run scripts, which hand the
+# kit to WSL there.
 
 on:
   push:
@@ -23,6 +24,11 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Check the shell scripts
+        run: |
+          for f in scripts/dev_run.sh scripts/wsl_inner.sh; do
+            bash -n "$f"
+          done
       - name: Run the local suites
         run: |
           for f in tests/run_checks.py tests/stress_checks.py tests/test_shape.py \
@@ -31,3 +37,21 @@ jobs:
             echo "== $f"
             python "$f"
           done
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the shell scripts
+        shell: bash
+        run: |
+          for f in scripts/dev_run.sh scripts/wsl_inner.sh; do
+            bash -n "$f"
+          done
+      - name: Run the preflight test
+        shell: bash
+        run: python tests/test_preflight.py
