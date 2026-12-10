@@ -15,6 +15,17 @@ Do not create or edit it by hand.
   (`VERTEXAI_PROJECT`, `MODEL_PROXY_URL`, `MODEL_PROXY_KEY`) or a personal
   OpenAI/Anthropic/Gemini key, or a vLLM server.
 
+## One command for the first gate
+
+```bash
+bash scripts/dev_run.sh --check   # preflight only, spends nothing
+bash scripts/dev_run.sh           # kit check, four-task pilot, analysis
+bash scripts/dev_run.sh --full    # pilot, then the 18 tuning tasks
+```
+
+`scripts/preflight.py` names every missing gate and the command that closes it.
+It prints no secret values.
+
 ## First local check
 
 ```bash
