@@ -177,8 +177,10 @@ def _check_ifc(data: bytes, limit: int) -> tuple[str, list[str]]:
         problems.append("the file does not end with END-ISO-10303-21")
     if "IFCPROJECT" not in text:
         problems.append("the model has no IFCPROJECT entity")
-    defined = {int(match) for match in re.findall(r"(?m)^#(\d+)=", text)}
-    used = {int(match) for match in re.findall(r"#(\d+)", text)}
+    # A name can hold '#99'; strip STEP strings before the reference scan.
+    clean = re.sub(r"'(?:[^']|'')*'", "''", text)
+    defined = {int(match) for match in re.findall(r"(?m)^#(\d+)=", clean)}
+    used = {int(match) for match in re.findall(r"#(\d+)", clean)}
     missing = sorted(used - defined)
     if missing:
         shown = ", ".join(f"#{number}" for number in missing[:5])

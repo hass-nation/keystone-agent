@@ -164,6 +164,38 @@ def main() -> int:
     )
     check("walls keep their names", "'Wall north'" in text and "'Wall east'" in text)
 
+    duplicate = {
+        **SPEC,
+        "walls": [
+            dict(SPEC["walls"][0], name="Wall"),
+            dict(SPEC["walls"][1], name="Wall"),
+        ],
+    }
+    duplicate_guids = re.findall(
+        r"=[A-Z0-9_]+\('([0-9A-Za-z_$]{22})'", build_ifc(duplicate).decode("utf-8")
+    )
+    check(
+        "duplicate names still get unique GlobalIds",
+        len(duplicate_guids) == len(set(duplicate_guids)),
+        f"{len(duplicate_guids) - len(set(duplicate_guids))} duplicate(s)",
+    )
+
+    zone = {**SPEC, "spaces": [{**SPEC["spaces"][0], "name": "Zone #99"}]}
+    zone_report = deliverables.inspect("model.ifc", build_ifc(zone))
+    check("a # inside a name is not a reference", zone_report.ok, str(zone_report.problems))
+
+    enum = {**SPEC, "slabs": [{**SPEC["slabs"][0], "predefined": "floor"}]}
+    check(
+        "a bare enum is written with dots",
+        ",.FLOOR.)" in build_ifc(enum).decode("utf-8"),
+    )
+
+    accented = {**SPEC, "spaces": [{**SPEC["spaces"][0], "name": "Caf\u00e9 Hall"}]}
+    check(
+        "a non-ASCII name is escaped for STEP",
+        "Caf\\X2\\00E9\\X0\\ Hall" in build_ifc(accented).decode("utf-8"),
+    )
+
     report = deliverables.inspect("/app/files/model.ifc", data)
     check("check_deliverable accepts the model", report.ok, report.summary)
 

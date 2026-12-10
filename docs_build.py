@@ -1,4 +1,4 @@
-"""Builds Office and PDF deliverables in the harness container.
+"""Builds Office, PDF, ZIP, and IFC deliverables in the harness container.
 
 The task container may have no openpyxl, python-docx, or PDF writer. When the
 task asks for a workbook, memo, or PDF, the harness builds valid bytes here and
@@ -14,10 +14,14 @@ PDF   the same block shape as DOCX.
 ZIP   {"members": [{"path": "submission/readme.txt", "text": "..."},
                    {"path": "data.bin", "b64": "..."}]}
 IFC4  {"storeys": [{"name": "Level 1", "elevation": 0}],
-        "walls": [{"name", "storey", "x0", "y0", "x1", "y1", "height", "thickness"}],
-        "slabs": [{"name", "storey", "outline": [[x, y], ...], "thickness"}],
-        "spaces": [{"name", "storey", "outline": [[x, y], ...], "height"}],
-        "columns": [{"name", "storey", "x", "y", "size", "height"}]}
+        "walls": [{"name": "W1", "storey": "Level 1", "x0": 0, "y0": 0, "x1": 10,
+                   "y1": 0, "height": 3, "thickness": 0.2}],
+        "slabs": [{"name": "S1", "storey": "Level 1",
+                   "outline": [[0, 0], [10, 0], [10, 10], [0, 10]], "thickness": 0.2}],
+        "spaces": [{"name": "Room", "storey": "Level 1",
+                   "outline": [[0, 0], [10, 0], [10, 10], [0, 10]], "height": 3}],
+        "columns": [{"name": "C1", "storey": "Level 1", "x": 5, "y": 5,
+                     "size": 0.5, "height": 3}]}
 
 All IFC lengths are metres. The builder numbers every STEP entity, so the
 model never has to track references, and writes a valid spatial hierarchy
@@ -340,8 +344,30 @@ def _real(value: Any, what: str = "value") -> str:
 
 
 def _text(value: Any) -> str:
-    """Formats a STEP string, escaping the backslash and the quote."""
-    return "'" + str(value).replace("\\", "\\\\").replace("'", "''") + "'"
+    """Formats an IFC string: quotes, backslashes, and non-ASCII escapes.
+
+    STEP strings are ISO 8859-1, so a character outside it must travel as a
+    `\\X2\\` UTF-16 hex escape, or readers decode the bytes as Latin-1.
+    """
+    parts = []
+    for char in str(value):
+        if char == "'":
+            parts.append("''")
+        elif char == "\\":
+            parts.append("\\\\")
+        elif ord(char) < 128:
+            parts.append(char)
+        else:
+            parts.append("\\X2\\" + char.encode("utf-16-be").hex().upper() + "\\X0\\")
+    return "'" + "".join(parts) + "'"
+
+
+def _enum(value: Any, fallback: str) -> str:
+    """Formats an IFC enum; accepts FLOOR, .FLOOR., or nothing."""
+    text = str(value or fallback).strip().upper()
+    if text.startswith(".") and text.endswith("."):
+        return text
+    return "." + text.strip(".") + "."
 
 
 def _point(x: Any, y: Any, z: Any | None = None) -> str:
@@ -569,9 +595,9 @@ def build_ifc(spec: dict[str, Any]) -> bytes:
         )
         defined = shape(profile, place, height, "wall")
         product = out.add(
-            f"IFCWALL({_ifc_guid('wall|' + name)},{owner},{_text(name)},$,$,"
+            f"IFCWALL({_ifc_guid(f'wall|{index}|' + name)},{owner},{_text(name)},$,$,"
             f"{element_place(storey)},{defined},$,"
-            f"{str(item.get('predefined') or '.SOLIDWALL.')})"
+            f"{_enum(item.get('predefined'), '.SOLIDWALL.')})"
         )
         contained[storey].append(product)
         common(product, "Pset_WallCommon", item, [("LoadBearing", "IFCBOOLEAN(.T.)")])
@@ -598,9 +624,9 @@ def build_ifc(spec: dict[str, Any]) -> bytes:
         place = out.add(f"IFCAXIS2PLACEMENT3D({anchor},{up},{xaxis})")
         defined = shape(profile, place, thickness, "slab")
         product = out.add(
-            f"IFCSLAB({_ifc_guid('slab|' + name)},{owner},{_text(name)},$,$,"
+            f"IFCSLAB({_ifc_guid(f'slab|{index}|' + name)},{owner},{_text(name)},$,$,"
             f"{element_place(storey)},{defined},$,"
-            f"{str(item.get('predefined') or '.FLOOR.')})"
+            f"{_enum(item.get('predefined'), '.FLOOR.')})"
         )
         contained[storey].append(product)
         common(
@@ -629,9 +655,9 @@ def build_ifc(spec: dict[str, Any]) -> bytes:
         place = out.add(f"IFCAXIS2PLACEMENT3D({anchor},{up},{xaxis})")
         defined = shape(profile, place, height, "column")
         product = out.add(
-            f"IFCCOLUMN({_ifc_guid('column|' + name)},{owner},{_text(name)},$,$,"
+            f"IFCCOLUMN({_ifc_guid(f'column|{index}|' + name)},{owner},{_text(name)},$,$,"
             f"{element_place(storey)},{defined},$,"
-            f"{str(item.get('predefined') or '.COLUMN.')})"
+            f"{_enum(item.get('predefined'), '.COLUMN.')})"
         )
         contained[storey].append(product)
         common(
@@ -661,9 +687,9 @@ def build_ifc(spec: dict[str, Any]) -> bytes:
         place = out.add(f"IFCAXIS2PLACEMENT3D({anchor},{up},{xaxis})")
         defined = shape(profile, place, height, "space")
         product = out.add(
-            f"IFCSPACE({_ifc_guid('space|' + name)},{owner},{_text(name)},$,$,"
+            f"IFCSPACE({_ifc_guid(f'space|{index}|' + name)},{owner},{_text(name)},$,$,"
             f"{element_place(storey)},{defined},$,.ELEMENT.,"
-            f"{str(item.get('predefined') or '.SPACE.')},$)"
+            f"{_enum(item.get('predefined'), '.SPACE.')},$)"
         )
         contained[storey].append(product)
         common(
