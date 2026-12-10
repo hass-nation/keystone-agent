@@ -26,7 +26,7 @@ agent.py          model client, tool loop, retries, context compaction
 agent_config.py   settings shared by the loop and the toolbox
 tools.py          bash, read/write/edit/make, check, search, extract, MCP tools
 docs_extract.py   PDF/DOCX/XLSX/PPTX/DXF/IFC parsing (runs in the harness container)
-docs_build.py     XLSX/DOCX/PDF building (same container, so format never blocks)
+docs_build.py     XLSX/DOCX/PDF/ZIP/IFC building (same container, so format never blocks)
 prompts.py        planner, worker, verifier, and closing-summary prompts
 state.py          deliverable tracking and phase budgets
 taskbridge.py     competition protocol (vendored from google-research/ple, Apache-2.0)
@@ -39,12 +39,15 @@ tests/            mock evaluator + mock model; runs the whole protocol locally
   internet and unknown packages, so `read_file` bytes are parsed in the harness
   container with PyMuPDF, python-docx, openpyxl, and ezdxf. A PDF drawing set,
   a DOCX spec, an XLSX schedule, a DXF sheet, or an IFC model becomes text even
-  when the task image has no parser at all.
+  when the task image has no parser at all. A ZIP package is listed, and its
+  small members (text, PDF, DOCX, XLSX, IFC) are read in the harness.
 * **Builds the deliverable, not only the text.** `make_file` writes a valid
-  XLSX workbook, DOCX memo, PDF report, or ZIP archive from a JSON spec using
-  the harness's own openpyxl, python-docx, PyMuPDF, and `zipfile`. A task image
-  without those libraries is no longer a reason to fail a spreadsheet or zip
-  deliverable. A `.py` deliverable is treated as a program the grader runs.
+  XLSX workbook, DOCX memo, PDF report, ZIP archive, or IFC4 model from a JSON
+  spec using the harness's own openpyxl, python-docx, PyMuPDF, and `zipfile`. The
+  IFC builder numbers the STEP entities, so an IFC deliverable is a valid model
+  and not an attempt at one. A task image without those libraries is no longer
+  a reason to fail a spreadsheet or zip deliverable. A `.py` deliverable is
+  treated as a program the grader runs.
 * **Writes deliverables before it is done thinking.** The prompt requires a
   minimal valid file at every requested path within the first tool calls, and
   the harness reminds the model if nothing was written. A timeout still leaves

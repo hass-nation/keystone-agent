@@ -29,10 +29,14 @@ for Claude, Gemini, and GPT models.
 **Build deliverables where the libraries are.** `make_file` turns a JSON spec
 into a valid XLSX workbook (sheets, formulas, bold header), DOCX memo (title,
 headings, paragraphs, bullets, tables), PDF report with the same block list, or
-ZIP archive (text, base64, or a file the harness already wrote). The bytes go
-over the protocol, so the task image's packages never decide whether the format
-is possible. This matters most on the checks tasks, where the hand-over is
-usually a zip of workbooks, and on the rubric tasks, where it is a memo.
+ZIP archive (text, base64, or a file the harness already wrote), or an IFC4
+model (walls, slabs, columns, and spaces as extruded solids, with the project,
+site, storeys, SI units, and property sets already in place). The IFC builder
+numbers every STEP entity, so the model only supplies names and dimensions in
+metres. The bytes go over the protocol, so the task image's packages never
+decide whether the format is possible. This matters most on the checks tasks,
+where the hand-over is usually a zip of workbooks, and on the rubric tasks,
+where it is a memo.
 
 **Treat a `.py` deliverable as a program.** When the task asks for a script, a
 grader runs it without arguments. The worker prompt says so, `check_deliverable`
@@ -93,7 +97,7 @@ run, which keeps a single artifacts set valid.
 | Wrong code clause or table | Planner names the edition; verifier recomputes and checks the edition |
 | Unit or datum error | Prompts demand explicit units and conversions; verifier recomputes from source |
 | Leaves placeholders or empty tables | Verifier reads every deliverable and returns specific gaps |
-| Wrong file format, or no writer in the task image | `make_file` builds XLSX/DOCX/PDF in the harness |
+| Wrong file format, or no writer in the task image | `make_file` builds XLSX/DOCX/PDF/ZIP/IFC in the harness |
 | Context overflow mid-task | Compaction stubs old tool output, re-injects the notebook, retries on context-400 |
 | One malformed turn kills the run | Refused turn is dropped once; retries on 429/5xx/timeout; fallback summary |
 | Timeout without a summary | `session.final_message` updated on every answer; seal in the last 3 minutes |

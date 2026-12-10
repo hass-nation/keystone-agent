@@ -119,23 +119,29 @@ SEARCH = _fn(
 
 MAKE = _fn(
     "make_file",
-    "Build a valid XLSX workbook, DOCX memo, PDF report, or ZIP archive in the harness and "
-    "write it to the task container. Use it whenever the task asks for a spreadsheet, Word "
-    "document, PDF, or zip: the task image may have no writer library. Specs: XLSX "
+    "Build a valid XLSX workbook, DOCX memo, PDF report, ZIP archive, or IFC4 model in the "
+    "harness and write it to the task container. Use it whenever the task asks for a "
+    "spreadsheet, Word document, PDF, zip, or IFC model: the task image may have no writer "
+    "library. Specs: XLSX "
     "{\"sheets\":[{\"name\",\"rows\":[[...]]}]} (a string starting with '=' is a formula); "
     "DOCX and PDF {\"title\",\"blocks\":[{\"type\":\"heading\",\"text\",\"level\"}|"
     "{\"type\":\"paragraph\",\"text\"}|{\"type\":\"bullets\",\"items\":[...]}|"
     "{\"type\":\"table\",\"rows\":[[...]],\"header\":true}|{\"type\":\"pagebreak\"}]}; "
     "ZIP {\"members\":[{\"path\":\"submission/a.csv\",\"text\":\"...\"}]}, each member "
     "with text, b64, or source (a path you already wrote; source must be under 10 MB, "
-    "else pack it with bash and add it there). "
+    "else pack it with bash and add it there); IFC4 {\"storeys\":[{\"name\",\"elevation\"}], "
+    "\"walls\":[{\"name\",\"storey\",\"x0\",\"y0\",\"x1\",\"y1\",\"height\",\"thickness\"}], "
+    "\"slabs\":[{\"name\",\"storey\",\"outline\":[[x,y],...],\"thickness\"}], "
+    "\"spaces\":[{\"name\",\"storey\",\"outline\":[[x,y],...],\"height\"}], "
+    "\"columns\":[{\"name\",\"storey\",\"x\",\"y\",\"size\",\"height\"}]}, all lengths in "
+    "metres. "
     "To fill a template the task gives you, set template to its path and "
     "put the cell, sheet, append, or replace edits in spec.",
     {
         "path": {"type": "string", "description": "Destination path with the right extension."},
         "format": {
             "type": "string",
-            "enum": ["xlsx", "docx", "pdf", "zip"],
+            "enum": ["xlsx", "docx", "pdf", "zip", "ifc"],
             "description": "File format to build; not needed with template.",
         },
         "spec": {"type": "object", "description": "Content spec, or edits when template is set."},

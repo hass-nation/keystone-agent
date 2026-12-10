@@ -24,6 +24,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Install the IFC checker
+        run: pip install ifcopenshell
       - name: Check the shell scripts
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
@@ -33,7 +35,7 @@ jobs:
                    tests/test_deliverables.py tests/test_patch.py \
                    tests/test_analyze_run.py tests/test_preflight.py \
                    tests/test_wsl_inner.py tests/test_zip.py \
-                   tests/test_scripts.py; do
+                   tests/test_scripts.py tests/test_ifc.py; do
             echo "== $f"
             python "$f"
           done

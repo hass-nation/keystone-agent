@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import deliverables  # noqa: E402
+import docs_extract  # noqa: E402
 from agent_config import Config  # noqa: E402
 from docs_build import build, build_zip  # noqa: E402
 from state import Manifest  # noqa: E402
@@ -141,6 +142,31 @@ def main() -> int:
             "the source file's bytes are in the archive",
             archive.read("submission/calc.xlsx") == SHEET,
         )
+
+    package = build_zip(
+        {
+            "members": [
+                {"path": "readme.txt", "text": "Hello package"},
+                {
+                    "path": "memo.docx",
+                    "b64": base64.b64encode(
+                        build("docx", {"title": "Package memo", "blocks": []})
+                    ).decode("ascii"),
+                },
+            ]
+        }
+    )
+    view = docs_extract.summarize("package.zip", package)
+    check("extract lists the members", "readme.txt" in view, view[:200])
+    check("extract reads a text member", "Hello package" in view, view[:400])
+    check("extract parses a docx member", "Package memo" in view, view[:600])
+
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w") as archive:
+        archive.writestr("../escape.txt", "x")
+        archive.writestr("ok.txt", "fine")
+    unsafe = docs_extract.summarize("bad.zip", bomb.getvalue())
+    check("extract flags an unsafe member", "Unsafe member" in unsafe, unsafe[:200])
 
     refused = asyncio.run(
         box.call(

@@ -13,6 +13,15 @@ DOCX  {"title": "...", "blocks": [{"type": "heading", "text": "...", "level": 1}
 PDF   the same block shape as DOCX.
 ZIP   {"members": [{"path": "submission/readme.txt", "text": "..."},
                    {"path": "data.bin", "b64": "..."}]}
+IFC4  {"storeys": [{"name": "Level 1", "elevation": 0}],
+        "walls": [{"name", "storey", "x0", "y0", "x1", "y1", "height", "thickness"}],
+        "slabs": [{"name", "storey", "outline": [[x, y], ...], "thickness"}],
+        "spaces": [{"name", "storey", "outline": [[x, y], ...], "height"}],
+        "columns": [{"name", "storey", "x", "y", "size", "height"}]}
+
+All IFC lengths are metres. The builder numbers every STEP entity, so the
+model never has to track references, and writes a valid spatial hierarchy
+(project, site, building, storeys) with extruded solids.
 
 `patch()` copies a template workbook or memo and applies field edits, so the
 sheet names, styles, formulas, and headings of the template survive.
@@ -20,7 +29,9 @@ sheet names, styles, formulas, and headings of the template survive.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import math
 from typing import Any
 
 PAGE_WIDTH, PAGE_HEIGHT, MARGIN = 595, 842, 54
@@ -312,11 +323,386 @@ def build_zip(spec: dict[str, Any]) -> bytes:
     return out.getvalue()
 
 
+IFC_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
+IFC_TIMESTAMP = "2026-01-01T00:00:00"
+
+
+def _real(value: Any, what: str = "value") -> str:
+    """Formats a number as a STEP real, always with a decimal point."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{what} must be a number, not {value!r}") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"{what} must be finite")
+    text = f"{number:.6f}".rstrip("0")
+    return text if "." in text else text + "."
+
+
+def _text(value: Any) -> str:
+    """Formats a STEP string, escaping the backslash and the quote."""
+    return "'" + str(value).replace("\\", "\\\\").replace("'", "''") + "'"
+
+
+def _point(x: Any, y: Any, z: Any | None = None) -> str:
+    """Formats a cartesian point body, with or without z."""
+    coords = f"({_real(x, 'x')},{_real(y, 'y')}"
+    if z is not None:
+        coords += f",{_real(z, 'z')}"
+    return coords + ")"
+
+
+def _ifc_guid(seed: str) -> str:
+    """Returns a stable 22-character IFC GlobalId for a seed."""
+    number = int.from_bytes(hashlib.sha256(seed.encode("utf-8")).digest()[:16], "big")
+    chars = []
+    for _ in range(22):
+        chars.append(IFC_ALPHABET[number & 63])
+        number >>= 6
+    return "'" + "".join(reversed(chars)) + "'"
+
+
+def _area(points: list[list[float]]) -> float:
+    """Returns the area of a closed polygon, by the shoelace formula."""
+    total = 0.0
+    for index, (x1, y1) in enumerate(points):
+        x2, y2 = points[(index + 1) % len(points)]
+        total += x1 * y2 - x2 * y1
+    return abs(total) / 2.0
+
+
+def _outline(raw: Any, what: str) -> list[list[float]]:
+    """Reads an [[x, y], ...] polygon and rejects a shape that is not one."""
+    if not isinstance(raw, list) or len(raw) < 3:
+        raise ValueError(f"{what} needs outline [[x, y], ...] with at least 3 points")
+    points = []
+    for item in raw:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise ValueError(f"{what} outline points must be [x, y] pairs")
+        points.append([float(item[0]), float(item[1])])
+    if _area(points) < 1e-9:
+        raise ValueError(f"{what} outline encloses no area")
+    return points
+
+
+class _Step:
+    """Collects numbered STEP entities."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def add(self, body: str) -> str:
+        number = len(self.lines) + 1
+        self.lines.append(f"#{number}={body};")
+        return f"#{number}"
+
+
+def build_ifc(spec: dict[str, Any]) -> bytes:
+    """Builds an IFC4 STEP model from a compact spec, in metres.
+
+    The model carries the hierarchy the schema requires (project, site,
+    building, storeys), an SI unit assignment, one Body context, and extruded
+    geometry for walls, slabs, columns, and spaces. Every element is contained
+    in its storey and carries the matching common property set, so a checker
+    can find names, areas, and external flags without guessing.
+    """
+    if not isinstance(spec, dict):
+        raise ValueError("ifc spec must be a JSON object")
+    storeys = spec.get("storeys") or [{"name": "Level 1", "elevation": 0.0}]
+    if not isinstance(storeys, list) or not storeys:
+        raise ValueError("ifc spec needs a non-empty 'storeys' list")
+    levels: dict[str, float] = {}
+    for item in storeys:
+        if not isinstance(item, dict) or not str(item.get("name") or "").strip():
+            raise ValueError("each storey needs a name")
+        name = str(item["name"]).strip()
+        if name in levels:
+            raise ValueError(f"two storeys are named {name!r}")
+        levels[name] = float(item.get("elevation") or 0.0)
+    groups = {
+        key: spec.get(key) or []
+        for key in ("walls", "slabs", "spaces", "columns")
+    }
+    for key, items in groups.items():
+        if not isinstance(items, list):
+            raise ValueError(f"'{key}' must be a list")
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValueError(f"each entry in '{key}' must be an object")
+    if sum(len(items) for items in groups.values()) > 4000:
+        raise ValueError("the spec has more than 4000 elements; split the model")
+
+    project_name = str(spec.get("name") or spec.get("project") or "Building model")
+    file_name = str(spec.get("filename") or project_name.strip().replace(" ", "_") + ".ifc")
+    out = _Step()
+
+    person = out.add("IFCPERSON($,'Keystone',$,$,$,$,$,$)")
+    org = out.add("IFCORGANIZATION($,'Keystone',$,$,$)")
+    who = out.add(f"IFCPERSONANDORGANIZATION({person},{org},$)")
+    app = out.add(f"IFCAPPLICATION({org},'1.0','Keystone','KS')")
+    owner = out.add(f"IFCOWNERHISTORY({who},{app},$,.ADDED.,$,$,$,0)")
+
+    metre = out.add("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)")
+    square = out.add("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)")
+    cubic = out.add("IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)")
+    units = out.add(f"IFCUNITASSIGNMENT(({metre},{square},{cubic}))")
+
+    origin = out.add(f"IFCCARTESIANPOINT({_point(0, 0, 0)})")
+    up = out.add("IFCDIRECTION((0.,0.,1.))")
+    xaxis = out.add("IFCDIRECTION((1.,0.,0.))")
+    world = out.add(f"IFCAXIS2PLACEMENT3D({origin},{up},{xaxis})")
+    context = out.add(f"IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,{world},$)")
+    body = out.add(
+        "IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,"
+        f"{context},$,.MODEL_VIEW.,$)"
+    )
+
+    site_place = out.add(f"IFCLOCALPLACEMENT($,{world})")
+    project = out.add(
+        f"IFCPROJECT({_ifc_guid(project_name + '|project')},{owner},"
+        f"{_text(project_name)},$,$,$,$,({context}),{units})"
+    )
+    site = out.add(
+        f"IFCSITE({_ifc_guid('site')},{owner},{_text(spec.get('site') or 'Site')},"
+        f"$,$,{site_place},$,$,.ELEMENT.,$,$,$,$,$)"
+    )
+    building_place = out.add(f"IFCLOCALPLACEMENT({site_place},{world})")
+    building = out.add(
+        f"IFCBUILDING({_ifc_guid('building')},{owner},"
+        f"{_text(spec.get('building') or project_name)},$,$,{building_place},"
+        "$,$,.ELEMENT.,$,$,$)"
+    )
+    out.add(
+        f"IFCRELAGGREGATES({_ifc_guid('rel|project|site')},{owner},$,$,"
+        f"{project},({site}))"
+    )
+    out.add(
+        f"IFCRELAGGREGATES({_ifc_guid('rel|site|building')},{owner},$,$,"
+        f"{site},({building}))"
+    )
+
+    storey_places: dict[str, str] = {}
+    storey_entities: dict[str, str] = {}
+    for name, elevation in levels.items():
+        level_point = out.add(f"IFCCARTESIANPOINT({_point(0, 0, elevation)})")
+        axis = out.add(f"IFCAXIS2PLACEMENT3D({level_point},{up},{xaxis})")
+        place = out.add(f"IFCLOCALPLACEMENT({building_place},{axis})")
+        storey_places[name] = place
+        storey_entities[name] = out.add(
+            f"IFCBUILDINGSTOREY({_ifc_guid('storey|' + name)},{owner},"
+            f"{_text(name)},$,$,{place},$,$,.ELEMENT.,{_real(elevation, 'elevation')})"
+        )
+    out.add(
+        f"IFCRELAGGREGATES({_ifc_guid('rel|building|storeys')},{owner},$,$,"
+        f"{building},({','.join(storey_entities.values())}))"
+    )
+
+    contained: dict[str, list[str]] = {name: [] for name in levels}
+
+    def level_of(item: dict[str, Any], what: str) -> str:
+        name = str(item.get("storey") or next(iter(levels))).strip()
+        if name not in levels:
+            raise ValueError(
+                f"{what} names storey {name!r}; the storeys are " + ", ".join(levels)
+            )
+        return name
+
+    def element_place(storey: str) -> str:
+        return out.add(f"IFCLOCALPLACEMENT({storey_places[storey]},{world})")
+
+    def shape(profile: str, position: str, depth: float, what: str) -> str:
+        solid = out.add(
+            f"IFCEXTRUDEDAREASOLID({profile},{position},{up},"
+            f"{_real(depth, what + ' depth')})"
+        )
+        representation = out.add(
+            f"IFCSHAPEREPRESENTATION({body},'Body','SweptSolid',({solid}))"
+        )
+        return out.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,({representation}))")
+
+    def common(product: str, pset: str, item: dict[str, Any], extras: list[tuple[str, str]]) -> None:
+        props = [
+            out.add(
+                "IFCPROPERTYSINGLEVALUE('IsExternal',$,"
+                f"IFCBOOLEAN({'.T.' if item.get('is_external') else '.F.'}),$)"
+            )
+        ]
+        for prop, value in extras:
+            props.append(out.add(f"IFCPROPERTYSINGLEVALUE({_text(prop)},$,{value},$)"))
+        pset_id = out.add(
+            f"IFCPROPERTYSET({_ifc_guid('pset|' + pset + '|' + product)},{owner},"
+            f"{_text(pset)},$,({','.join(props)}))"
+        )
+        out.add(
+            f"IFCRELDEFINESBYPROPERTIES({_ifc_guid('props|' + product)},{owner},"
+            f"$,$,({product}),{pset_id})"
+        )
+
+    for index, item in enumerate(groups["walls"], start=1):
+        name = str(item.get("name") or f"Wall {index}")
+        storey = level_of(item, f"wall {name!r}")
+        x0, y0 = float(item.get("x0") or 0.0), float(item.get("y0") or 0.0)
+        x1, y1 = float(item.get("x1") or 0.0), float(item.get("y1") or 0.0)
+        length = math.hypot(x1 - x0, y1 - y0)
+        if length < 1e-6:
+            raise ValueError(f"wall {name!r} has zero length")
+        thickness = (
+            float(item["thickness"]) if item.get("thickness") is not None else 0.2
+        )
+        height = float(item["height"]) if item.get("height") is not None else 3.0
+        if thickness <= 0 or height <= 0:
+            raise ValueError(f"wall {name!r} needs a positive thickness and height")
+        base = (
+            float(item["base"]) if item.get("base") is not None else levels[storey]
+        )
+        anchor = out.add(f"IFCCARTESIANPOINT({_point(x0, y0, base - levels[storey])})")
+        direction = out.add(
+            f"IFCDIRECTION(({_real((x1 - x0) / length, 'direction')},"
+            f"{_real((y1 - y0) / length, 'direction')},0.))"
+        )
+        place = out.add(f"IFCAXIS2PLACEMENT3D({anchor},{up},{direction})")
+        center = out.add(f"IFCCARTESIANPOINT({_point(length / 2, 0)})")
+        profile_place = out.add(f"IFCAXIS2PLACEMENT2D({center},$)")
+        profile = out.add(
+            f"IFCRECTANGLEPROFILEDEF(.AREA.,$,{profile_place},"
+            f"{_real(length, 'length')},{_real(thickness, 'thickness')})"
+        )
+        defined = shape(profile, place, height, "wall")
+        product = out.add(
+            f"IFCWALL({_ifc_guid('wall|' + name)},{owner},{_text(name)},$,$,"
+            f"{element_place(storey)},{defined},$,"
+            f"{str(item.get('predefined') or '.SOLIDWALL.')})"
+        )
+        contained[storey].append(product)
+        common(product, "Pset_WallCommon", item, [("LoadBearing", "IFCBOOLEAN(.T.)")])
+
+    for index, item in enumerate(groups["slabs"], start=1):
+        name = str(item.get("name") or f"Slab {index}")
+        storey = level_of(item, f"slab {name!r}")
+        points = _outline(item.get("outline"), f"slab {name!r}")
+        thickness = (
+            float(item["thickness"]) if item.get("thickness") is not None else 0.2
+        )
+        if thickness <= 0:
+            raise ValueError(f"slab {name!r} needs a positive thickness")
+        base = (
+            float(item["base"]) if item.get("base") is not None else levels[storey]
+        )
+        curve_points = [
+            out.add(f"IFCCARTESIANPOINT({_point(x, y)})") for x, y in points
+        ]
+        curve_points.append(curve_points[0])
+        polyline = out.add(f"IFCPOLYLINE(({','.join(curve_points)}))")
+        profile = out.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,{polyline})")
+        anchor = out.add(f"IFCCARTESIANPOINT({_point(0, 0, base - levels[storey])})")
+        place = out.add(f"IFCAXIS2PLACEMENT3D({anchor},{up},{xaxis})")
+        defined = shape(profile, place, thickness, "slab")
+        product = out.add(
+            f"IFCSLAB({_ifc_guid('slab|' + name)},{owner},{_text(name)},$,$,"
+            f"{element_place(storey)},{defined},$,"
+            f"{str(item.get('predefined') or '.FLOOR.')})"
+        )
+        contained[storey].append(product)
+        common(
+            product,
+            "Pset_SlabCommon",
+            item,
+            [("LoadBearing", "IFCBOOLEAN(.T.)")],
+        )
+
+    for index, item in enumerate(groups["columns"], start=1):
+        name = str(item.get("name") or f"Column {index}")
+        storey = level_of(item, f"column {name!r}")
+        size = float(item["size"]) if item.get("size") is not None else 0.5
+        height = float(item["height"]) if item.get("height") is not None else 3.0
+        if size <= 0 or height <= 0:
+            raise ValueError(f"column {name!r} needs a positive size and height")
+        base = (
+            float(item["base"]) if item.get("base") is not None else levels[storey]
+        )
+        x, y = float(item.get("x") or 0.0), float(item.get("y") or 0.0)
+        profile = out.add(
+            f"IFCRECTANGLEPROFILEDEF(.AREA.,$,$,{_real(size, 'size')},"
+            f"{_real(size, 'size')})"
+        )
+        anchor = out.add(f"IFCCARTESIANPOINT({_point(x, y, base - levels[storey])})")
+        place = out.add(f"IFCAXIS2PLACEMENT3D({anchor},{up},{xaxis})")
+        defined = shape(profile, place, height, "column")
+        product = out.add(
+            f"IFCCOLUMN({_ifc_guid('column|' + name)},{owner},{_text(name)},$,$,"
+            f"{element_place(storey)},{defined},$,"
+            f"{str(item.get('predefined') or '.COLUMN.')})"
+        )
+        contained[storey].append(product)
+        common(
+            product,
+            "Pset_ColumnCommon",
+            item,
+            [("LoadBearing", "IFCBOOLEAN(.T.)")],
+        )
+
+    for index, item in enumerate(groups["spaces"], start=1):
+        name = str(item.get("name") or f"Space {index}")
+        storey = level_of(item, f"space {name!r}")
+        points = _outline(item.get("outline"), f"space {name!r}")
+        height = float(item["height"]) if item.get("height") is not None else 3.0
+        if height <= 0:
+            raise ValueError(f"space {name!r} needs a positive height")
+        base = (
+            float(item["base"]) if item.get("base") is not None else levels[storey]
+        )
+        curve_points = [
+            out.add(f"IFCCARTESIANPOINT({_point(x, y)})") for x, y in points
+        ]
+        curve_points.append(curve_points[0])
+        polyline = out.add(f"IFCPOLYLINE(({','.join(curve_points)}))")
+        profile = out.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,{polyline})")
+        anchor = out.add(f"IFCCARTESIANPOINT({_point(0, 0, base - levels[storey])})")
+        place = out.add(f"IFCAXIS2PLACEMENT3D({anchor},{up},{xaxis})")
+        defined = shape(profile, place, height, "space")
+        product = out.add(
+            f"IFCSPACE({_ifc_guid('space|' + name)},{owner},{_text(name)},$,$,"
+            f"{element_place(storey)},{defined},$,.ELEMENT.,"
+            f"{str(item.get('predefined') or '.SPACE.')},$)"
+        )
+        contained[storey].append(product)
+        common(
+            product,
+            "Pset_SpaceCommon",
+            item,
+            [("GrossPlannedArea", f"IFCAREAMEASURE({_real(_area(points))})")],
+        )
+
+    for storey, products in contained.items():
+        if products:
+            out.add(
+                f"IFCRELCONTAINEDINSPATIALSTRUCTURE("
+                f"{_ifc_guid('contain|' + storey)},{owner},'Contents',$,"
+                f"({','.join(products)}),{storey_entities[storey]})"
+            )
+
+    lines = [
+        "ISO-10303-21;",
+        "HEADER;",
+        "FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');",
+        f"FILE_NAME({_text(file_name)},{_text(IFC_TIMESTAMP)},(''),(''),"
+        "'Keystone','Keystone','');",
+        "FILE_SCHEMA(('IFC4'));",
+        "ENDSEC;",
+        "DATA;",
+        *out.lines,
+        "ENDSEC;",
+        "END-ISO-10303-21;",
+    ]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
 BUILDERS = {
     "xlsx": build_xlsx,
     "docx": build_docx,
     "pdf": build_pdf,
     "zip": build_zip,
+    "ifc": build_ifc,
 }
 
 
@@ -324,7 +710,7 @@ def build(fmt: str, spec: dict[str, Any]) -> bytes:
     """Dispatches on format and returns the file bytes."""
     builder = BUILDERS.get(fmt.lower())
     if builder is None:
-        raise ValueError(f"unsupported format {fmt}; use xlsx, docx, pdf, or zip")
+        raise ValueError(f"unsupported format {fmt}; use xlsx, docx, pdf, zip, or ifc")
     if not isinstance(spec, dict):
         raise ValueError("spec must be a JSON object")
     return builder(spec)

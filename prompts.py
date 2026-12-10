@@ -42,7 +42,11 @@ ten tool calls), then improve it. Never leave the only copy in your head.
 rather than guessing their contents. Use extract for PDF, DOCX, XLSX, DXF, IFC, CSV, and images.
 - Use make_file for XLSX, DOCX, PDF, and ZIP deliverables. It builds a valid file with the \
 harness's own libraries, so the format does not depend on what the task image has installed. \
-Write a zip early and keep its member paths exactly as the task names them. Use write_file \
+Write a zip early and keep its member paths exactly as the task names them. For an IFC \
+deliverable use make_file format=ifc: give storeys, then walls (x0,y0,x1,y1,height,thickness), \
+slabs and spaces (outline [[x,y],...], thickness or height), and columns (x,y,size,height) in \
+metres. The builder writes the project, site, building, storeys, SI units, extruded geometry, \
+and property sets, so do not hand-number STEP entities. Use write_file \
 for text, CSV, JSON, YAML, Markdown, and code.
 - If a deliverable ends in .py, a grader runs it: make it run with no arguments, import only \
 the standard library, read the inputs in the container, and write every output the task names. \

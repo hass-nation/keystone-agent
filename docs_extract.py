@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import zipfile
 
 MAX_CHARS_DEFAULT = 24_000
 MAX_IMAGE_PIXELS = 1600
@@ -310,6 +311,79 @@ def binary_info(data: bytes, limit: int = 4000) -> str:
     )
 
 
+ZIP_MEMBER_LIMIT = 8_000_000
+ZIP_TEXT_KINDS = {
+    "txt", "md", "rst", "csv", "tsv", "json", "jsonl", "py", "yaml", "yml",
+    "xml", "html", "htm", "log", "ini", "toml", "cfg", "sql", "ifc", "dxf",
+}
+ZIP_PARSED_KINDS = {"pdf", "docx", "xlsx"}
+
+
+def zip_text(data: bytes, limit: int = MAX_CHARS_DEFAULT) -> str:
+    """Lists a zip archive and reads the text of its small members here.
+
+    A task image may have no `unzip`, and a package of drawings, specs, and
+    schedules is common in this domain. The listing always shows every name;
+    small members are parsed with the harness's own readers, so the model sees
+    the contents without shell work.
+    """
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return "The file starts like a zip but cannot be opened as one."
+    entries = archive.infolist()
+    files = [entry for entry in entries if not entry.is_dir()]
+    out = [f"ZIP archive: {len(files)} files, {len(entries)} entries, {len(data):,} bytes"]
+    unsafe = [
+        entry.filename
+        for entry in entries
+        if entry.filename.startswith(("/", "\\"))
+        or ".." in entry.filename.replace("\\", "/").split("/")
+    ]
+    if unsafe:
+        out.append("Unsafe member path(s): " + ", ".join(unsafe[:8]))
+    for entry in files[:200]:
+        out.append(f"- {entry.filename} ({entry.file_size:,} bytes)")
+    if len(files) > 200:
+        out.append(f"- ... and {len(files) - 200} more files")
+
+    budget = min(limit, 16_000)
+    shown = 0
+    for entry in files:
+        if shown >= 8 or budget <= 600:
+            break
+        name = entry.filename
+        suffix = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if suffix not in ZIP_TEXT_KINDS and suffix not in ZIP_PARSED_KINDS:
+            continue
+        if entry.file_size > ZIP_MEMBER_LIMIT:
+            continue
+        try:
+            raw = archive.read(entry)
+        except Exception as exc:  # noqa: BLE001 - a bad member is data
+            out.append(f"\n-- {name} --\n(cannot read it: {exc})")
+            continue
+        try:
+            if suffix == "pdf":
+                body = pdf_text(raw, "", min(4000, budget))
+            elif suffix == "docx":
+                body = docx_text(raw, min(4000, budget))
+            elif suffix == "xlsx":
+                body = xlsx_text(raw, min(4000, budget))
+            elif suffix == "ifc":
+                body = ifc_text(raw, min(4000, budget))
+            elif suffix == "dxf":
+                body = dxf_text(raw, min(4000, budget))
+            else:
+                body = plain_text(raw, min(4000, budget))
+        except Exception as exc:  # noqa: BLE001 - a bad member is data
+            body = f"(parse failed: {type(exc).__name__}: {exc})"
+        out.append(f"\n-- {name} --\n{body}")
+        budget -= len(body)
+        shown += 1
+    return _cut("\n".join(out), limit)
+
+
 def summarize(name: str, data: bytes, limit: int = MAX_CHARS_DEFAULT, page: str = "") -> str:
     """Extracts the best text view of `data` according to its detected type."""
     detected = kind(name, data)
@@ -327,7 +401,7 @@ def summarize(name: str, data: bytes, limit: int = MAX_CHARS_DEFAULT, page: str 
         if detected == "ifc":
             return ifc_text(data, limit)
         if detected == "zip":
-            return f"ZIP archive: {len(data)} bytes. List it with `unzip -l`."
+            return zip_text(data, limit)
         if detected in ("image", "tiff"):
             return (
                 f"Image: {len(data)} bytes. Use extract mode=image to view it as a "

@@ -14,6 +14,7 @@ import csv
 import dataclasses
 import io
 import json
+import re
 import zipfile
 
 # A memo shorter than this is a placeholder, not a hand-over.
@@ -176,6 +177,14 @@ def _check_ifc(data: bytes, limit: int) -> tuple[str, list[str]]:
         problems.append("the file does not end with END-ISO-10303-21")
     if "IFCPROJECT" not in text:
         problems.append("the model has no IFCPROJECT entity")
+    defined = {int(match) for match in re.findall(r"(?m)^#(\d+)=", text)}
+    used = {int(match) for match in re.findall(r"#(\d+)", text)}
+    missing = sorted(used - defined)
+    if missing:
+        shown = ", ".join(f"#{number}" for number in missing[:5])
+        problems.append(
+            f"{len(missing)} reference(s) point to no entity: {shown}"
+        )
     return f"ifc model, {len(data):,} bytes", problems
 
 
