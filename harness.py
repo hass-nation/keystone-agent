@@ -104,7 +104,7 @@ async def run_scripts(
         command = (
             'PY=$(command -v python3 || command -v python); '
             '[ -n "$PY" ] || { echo "no python interpreter on PATH"; exit 127; }; '
-            f"cd {shlex.quote(folder or '/')} && timeout {SCRIPT_TIMEOUT_SEC} "
+            f"cd {shlex.quote(folder or session.workdir)} && timeout {SCRIPT_TIMEOUT_SEC} "
             f'"$PY" {shlex.quote(name)}'
         )
         kind = (

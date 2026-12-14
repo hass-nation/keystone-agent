@@ -148,12 +148,26 @@ def _check_pdf(data: bytes, limit: int) -> tuple[str, list[str]]:
     try:
         pages = document.page_count
         chars = 0
+        images = 0
+        drawings = 0
         for page in document[: min(pages, MAX_PDF_PAGES)]:
-            chars += len(page.get_text("text"))
+            text = page.get_text("text")
+            chars += len(text)
+            if text.strip():
+                continue
+            # A page with no text is still valid when it carries a picture or
+            # vector geometry: a scan or a CAD export.
+            try:
+                images += len(page.get_images(full=False))
+                drawings += len(page.get_drawings())
+            except Exception:  # noqa: BLE001 - a reader quirk is not the finding
+                pass
     finally:
         document.close()
     if pages == 0:
         problems.append("the PDF has no pages")
+    elif pages <= MAX_PDF_PAGES and chars == 0 and images == 0 and drawings == 0:
+        problems.append("the PDF has no extractable text")
     summary = f"pdf with {pages} pages and {chars:,} characters of text"
     return summary, problems
 

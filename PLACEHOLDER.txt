@@ -1,2 +1,0 @@
-async def run_scripts_placeholder():
-    pass
