@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import os
 import shutil
@@ -35,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import deliverables  # noqa: E402
 import docs_build  # noqa: E402
 import docs_extract  # noqa: E402
 from agent import Agent, Model, _tokens  # noqa: E402
@@ -491,6 +493,28 @@ def test_docs(tmp: Path) -> None:
     png, label = docs_extract.pdf_render(pdf_path.read_bytes(), "1")
     check("pdf page render", png.startswith(b"\x89PNG") or png.startswith(b"\xff\xd8"), label)
 
+    report = deliverables.inspect("spec.pdf", pdf_path.read_bytes())
+    check("pdf with text passes the check", report.ok, str(report.problems))
+    blank = fitz.open()
+    blank.new_page()
+    blank_bytes = blank.tobytes()
+    blank.close()
+    report = deliverables.inspect("blank.pdf", blank_bytes)
+    check(
+        "empty pdf is a problem",
+        not report.ok and "text" in " ".join(report.problems),
+        str(report.problems),
+    )
+
+    import ezdxf
+
+    drawing = ezdxf.new("R2010")
+    drawing.modelspace().add_text("DXF FLOW 42 L/S", dxfattribs={"height": 2.5})
+    buffer = io.StringIO()
+    drawing.write(buffer)
+    dxf = docs_extract.summarize("layout.dxf", buffer.getvalue().encode())
+    check("ascii dxf extraction", "DXF:" in dxf and "42 L/S" in dxf, dxf[:200])
+
     book = Workbook()
     sheet = book.active
     sheet.title = "Loads"
@@ -745,14 +769,37 @@ def test_pptx() -> None:
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(2))
     box.text_frame.text = "Cooling water flush plan\nFlush at 1.5 m/s for 20 min"
+    table = slide.shapes.add_table(2, 2, Inches(1), Inches(3), Inches(4), Inches(1)).table
+    table.cell(0, 0).text = "Item"
+    table.cell(0, 1).text = "Flow"
+    table.cell(1, 0).text = "Pump"
+    table.cell(1, 1).text = "42.5 L/s"
+    slide.notes_slide.notes_text_frame.text = "Pump curve note"
     buffer = io.BytesIO()
     deck.save(buffer)
-    text = docs_extract.summarize("plan.pptx", buffer.getvalue())
+    data = buffer.getvalue()
+    text = docs_extract.summarize("plan.pptx", data)
     check(
         "pptx slide text",
         "Cooling water flush plan" in text and "1.5 m/s" in text,
         text[:300],
     )
+    check("pptx table cells", "Pump" in text and "42.5 L/s" in text, text[:400])
+    check("pptx speaker notes", "Pump curve note" in text, text[:400])
+    report = deliverables.inspect("plan.pptx", data)
+    check("pptx deliverable opens", report.ok, str(report.problems))
+    check("pptx summary counts slides", "1 slides" in report.summary, report.summary)
+    empty = Presentation()
+    empty_buffer = io.BytesIO()
+    empty.save(empty_buffer)
+    report = deliverables.inspect("empty.pptx", empty_buffer.getvalue())
+    check("empty deck is a problem", not report.ok, report.summary)
+    bare = Presentation()
+    bare.slides.add_slide(bare.slide_layouts[6])
+    bare_buffer = io.BytesIO()
+    bare.save(bare_buffer)
+    report = deliverables.inspect("bare.pptx", bare_buffer.getvalue())
+    check("deck with no text is a problem", not report.ok, report.summary)
 
 
 def test_shape_and_deliverables() -> None:
@@ -792,6 +839,37 @@ def test_shape_and_deliverables() -> None:
     )
     text = summary_from(Manifest("x", "/app"), "", "done", ["out/a.zip: empty"])
     check("summary names a failed check", "out/a.zip" in text, text[:200])
+
+
+class _CommandSession:
+    """Minimal session that records the commands the harness sends."""
+
+    workdir = "/app"
+
+    def __init__(self) -> None:
+        self.commands: list[str] = []
+
+    async def exec(self, command: str, timeout_sec: int = 120) -> dict:
+        self.commands.append(command)
+        return {"exit_code": 0, "output": "", "timed_out": False, "truncated": False}
+
+    async def log(self, text: str) -> None:
+        return None
+
+
+def test_script_folder() -> None:
+    from harness import run_scripts
+
+    session = _CommandSession()
+    manifest = Manifest("Run solution.py from the workdir.", "/app")
+    asyncio.run(run_scripts(session, manifest, ["solution.py"], {"solution.py"}))
+    command = session.commands[0] if session.commands else ""
+    check(
+        "top-level script runs from the workdir",
+        "cd /app" in command,
+        command[:200],
+    )
+    check("script command names the file", "solution.py" in command, command[:200])
 
 
 def test_tool_mask() -> None:
@@ -924,6 +1002,7 @@ def main() -> int:
         test_pptx()
         test_shape_and_deliverables()
         test_tool_mask()
+        test_script_folder()
         test_end_to_end()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
