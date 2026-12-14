@@ -159,19 +159,37 @@ def docx_text(data: bytes, limit: int = MAX_CHARS_DEFAULT) -> str:
     return _cut("\n".join(out), limit)
 
 
+def _pptx_shape_text(shapes, out: list[str], depth: int = 0) -> None:
+    """Adds one slide's text frames, tables, and grouped shapes to `out`."""
+    for shape in shapes:
+        if getattr(shape, "has_text_frame", False):
+            text = shape.text_frame.text.strip()
+            if text:
+                out.append(text)
+        if getattr(shape, "has_table", False):
+            out.append("-- table --")
+            for row in list(shape.table.rows)[:80]:
+                cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
+                out.append(" | ".join(cells))
+        inner = getattr(shape, "shapes", None)
+        if inner is not None and depth < 2:
+            _pptx_shape_text(inner, out, depth + 1)
+
+
 def pptx_text(data: bytes, limit: int = MAX_CHARS_DEFAULT) -> str:
-    """Extracts slide text from a PPTX file."""
+    """Extracts slide text, table cells, and speaker notes from a PPTX file."""
     from pptx import Presentation
 
     deck = Presentation(io.BytesIO(data))
     out = [f"PPTX: {len(deck.slides)} slides"]
     for number, slide in enumerate(deck.slides, 1):
         out.append(f"\n===== slide {number} =====")
-        for shape in slide.shapes:
-            if getattr(shape, "has_text_frame", False):
-                text = shape.text_frame.text.strip()
-                if text:
-                    out.append(text)
+        _pptx_shape_text(slide.shapes, out)
+        notes = getattr(slide, "notes_slide", None)
+        frame = getattr(notes, "notes_text_frame", None)
+        text = frame.text.strip() if frame is not None else ""
+        if text:
+            out.append(f"\n-- notes --\n{text}")
     return _cut("\n".join(out), limit)
 
 

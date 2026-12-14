@@ -140,6 +140,36 @@ def _check_docx(data: bytes, limit: int) -> tuple[str, list[str]]:
     return summary, problems
 
 
+def _check_pptx(data: bytes, limit: int) -> tuple[str, list[str]]:
+    from pptx import Presentation
+
+    deck = Presentation(io.BytesIO(data))
+    slides = len(deck.slides)
+    chars = 0
+    tables = 0
+    cells = 0
+    for slide in deck.slides:
+        for shape in slide.shapes:
+            if getattr(shape, "has_text_frame", False):
+                chars += len(shape.text_frame.text.strip())
+            if getattr(shape, "has_table", False):
+                tables += 1
+                for row in shape.table.rows:
+                    for cell in row.cells:
+                        cells += 1
+                        chars += len(cell.text.strip())
+    problems: list[str] = []
+    if slides == 0:
+        problems.append("the deck has no slides")
+    elif chars < MIN_TEXT:
+        problems.append(f"the deck has under {MIN_TEXT} characters of text")
+    summary = (
+        f"pptx with {slides} slides, {tables} tables ({cells} cells), "
+        f"{chars:,} characters"
+    )
+    return summary, problems
+
+
 def _check_pdf(data: bytes, limit: int) -> tuple[str, list[str]]:
     import fitz
 
@@ -243,6 +273,8 @@ def _inspect(data: bytes, ext: str, limit: int, name: str) -> tuple[str, list[st
         return _check_xlsx(data, limit)
     if ext == "docx":
         return _check_docx(data, limit)
+    if ext == "pptx":
+        return _check_pptx(data, limit)
     if ext == "pdf":
         return _check_pdf(data, limit)
     if ext == "py":
