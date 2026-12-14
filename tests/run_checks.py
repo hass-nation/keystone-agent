@@ -928,6 +928,14 @@ def test_medium_fixes() -> None:
         not any("/app/files/" in issue for issue in issues),
         str(issues),
     )
+    written = Manifest("Write the memo into /app/files/ and explain it.", "/app")
+    written.record("/app/files/memo.docx", 1200)
+    issues = asyncio.run(check_written(_CheckSession(), written))
+    check(
+        "a folder that holds a written file is not listed",
+        not any("asks for this folder" in issue for issue in issues),
+        str(issues),
+    )
 
     text = issues_text([f"problem {number}" for number in range(12)])
     check(
