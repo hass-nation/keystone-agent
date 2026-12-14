@@ -150,6 +150,11 @@ async def folder_issues(
     """
     issues: list[str] = []
     for folder in manifest.folders[:6]:
+        prefix = folder.rstrip("/") + "/"
+        # A written file inside the folder proves it is not empty, so the
+        # listing is skipped and a stub session cannot report a false miss.
+        if any(path.startswith(prefix) for path in manifest.written):
+            continue
         command = f"ls -A {shlex.quote(folder)} 2>/dev/null | head -5"
         try:
             result = await session.exec(command, timeout_sec=60)
