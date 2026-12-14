@@ -60,7 +60,8 @@ tests/            mock evaluator + mock model; runs the whole protocol locally
   `done.final_message` alongside the files.
 * **Keeps the budget.** Phase deadlines come from `limits.agent_timeout_sec`;
   model calls stop before the seal window, and a cancelled task sends the last
-  summary.
+  summary. `PLE_MAX_TOKENS` caps the task's total tokens and stops the loop
+  early, so one task cannot spend the whole budget.
 
 ## Local checks (no Docker, no paid model)
 
@@ -68,6 +69,7 @@ tests/            mock evaluator + mock model; runs the whole protocol locally
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt   # .venv/Scripts on Windows
 .venv/bin/python tests/run_checks.py
+.venv/bin/python scripts/fair_play.py
 ```
 
 On Windows, use `.venv/Scripts/python.exe` for the same command. The preflight
@@ -95,6 +97,7 @@ frame all work.
 | `PLE_RESULT_CHARS` | 20000 | Tool output kept in context |
 | `PLE_VERIFY_ROUNDS` | 2 | Verify/repair rounds |
 | `PLE_TOOLS` | all | Comma-separated tool names to keep, for ablations |
+| `PLE_MAX_TOKENS` | `0` (no cap) | Total input plus output tokens for one task; the loop stops and seals at the cap |
 | `PLE_VISION` | on for Claude/Gemini/GPT | Render PDF pages as images |
 
 ## Run on the dev set
@@ -118,3 +121,7 @@ bash scripts/dev_run.sh --full   # pilot, then the 18 tuning tasks
 | `docs/RUNBOOK.md` | Setup, the dev run, and the submission checklist |
 | `docs/DEV_SPLIT.md` | The 18 tuning tasks and the 11 held-out tasks |
 | `docs/WRITEUP.md` | Draft competition writeup |
+| `docs/CHECKLIST.md` | Every competition rule, where it is met, and how it is checked |
+| `scripts/fair_play.py` | Lints the submission files for a task id, an answer, or a stray host |
+| `scripts/replay.py` | Turns an exported trajectory into a readable trace |
+| `scripts/plot_run.py` | Draws the score-against-tokens and failure-class figures |

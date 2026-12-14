@@ -25,6 +25,9 @@ class Config:
     # Tool names to keep; empty means every tool. PLE_TOOLS makes tool
     # ablations a runtime switch, so one code state serves every run.
     tools: frozenset[str] = frozenset()
+    # Total input plus output tokens for the whole task; 0 means no cap.
+    # The cap stops every model call and lets the seal still run.
+    max_total_tokens: int = 0
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -57,4 +60,35 @@ class Config:
                 for part in re.split(r"[\s,]+", os.environ.get("PLE_TOOLS", ""))
                 if part
             ),
+            max_total_tokens=max(
+                0, int(os.environ.get("PLE_MAX_TOKENS", "0") or 0)
+            ),
         )
+
+
+def endpoint_report(env: dict[str, str] | None = None) -> tuple[bool, list[str]]:
+    """Describes the model endpoint the harness will call.
+
+    The check is offline: it reads the evaluator's variables and names what is
+    missing, so a bad start shows up in the serve log before the first task.
+    No secret value is ever printed, only whether one is set.
+    """
+    values = os.environ if env is None else env
+    model = (values.get("MODEL_NAME") or "").strip()
+    api = (values.get("MODEL_API") or "").strip()
+    base = (values.get("OPENAI_BASE_URL") or "").strip()
+    key = (values.get("OPENAI_API_KEY") or "").strip()
+    lines = [
+        f"keystone: model={model or '(unset)'} api={api or '(unset)'}",
+        f"keystone: OPENAI_BASE_URL {'set' if base else 'unset'}",
+        f"keystone: OPENAI_API_KEY {'set' if key else 'unset'}",
+    ]
+    if not model:
+        lines.append("keystone: MODEL_NAME is unset; the evaluator must send it")
+        return False, lines
+    if not (base or key):
+        lines.append(
+            "keystone: no base URL and no key; the first model call will fail "
+            "unless the evaluator sets one"
+        )
+    return True, lines

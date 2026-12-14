@@ -76,7 +76,16 @@ the bytes the harness wrote: zip members and paths, workbook sheets and formulas
 memo length, PDF pages, Python syntax, IFC header and footer. A file that does
 not open fails the round even when the model says PASS, and the repair message
 names the field. The check reads at most 9 MB, because the protocol caps
-`read_file` at 10 MB.
+`read_file` at 10 MB; a bigger file is reported and must be inspected with
+bash, so a large workbook is never silently unchecked. A folder the task names
+is listed too, because a rubric grader that opens an empty folder scores
+nothing.
+
+**Cap the spend, not only the time.** A six-hour task can call the model
+hundreds of times. `PLE_MAX_TOKENS` sets one ceiling for the whole task; when
+the endpoint's reported usage reaches it, every role stops, the verification
+rounds are skipped, and the seal still runs. The cap is a run setting, so a
+cheap model and an expensive one can use the same commit.
 
 **Patch templates instead of rebuilding them.** `make_file` takes an optional
 `template` path and applies cell, sheet, row, or text edits to a copy. Graders
@@ -123,3 +132,4 @@ Each is a one-line change or env var, so the dev-set score can be attributed:
 * Claude prompt caching marked on the system prompt and newest message.
 * Repair rounds run in the existing worker conversation, so the context is
   already cached.
+* `PLE_MAX_TOKENS` stops every role at a fixed total, then seals the files.

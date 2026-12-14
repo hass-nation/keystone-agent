@@ -3,7 +3,8 @@ name: checks
 # The competition runs the harness in a Linux container. These tests prove the
 # published commit installs and solves the mock task on Linux, not only on the
 # author's machine. The Windows job covers the dev-run scripts, which hand the
-# kit to WSL there.
+# kit to WSL there, and the install job runs the exact commands that
+# submission.yaml declares.
 
 on:
   push:
@@ -29,16 +30,55 @@ jobs:
       - name: Check the shell scripts
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Fair play
+        run: python scripts/fair_play.py
       - name: Run the local suites
         run: |
           for f in tests/run_checks.py tests/stress_checks.py tests/test_shape.py \
                    tests/test_deliverables.py tests/test_patch.py \
                    tests/test_analyze_run.py tests/test_preflight.py \
                    tests/test_wsl_inner.py tests/test_zip.py \
-                   tests/test_scripts.py tests/test_ifc.py; do
+                   tests/test_scripts.py tests/test_ifc.py \
+                   tests/test_fair_play.py tests/test_replay.py \
+                   tests/test_plot_run.py tests/test_checklist.py; do
             echo "== $f"
             python "$f"
           done
+
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install with the command from submission.yaml
+        run: |
+          sudo mkdir -p /opt/harness
+          sudo chown "$USER" /opt/harness
+          install=$(awk '/^install: >-/{f=1;next} /^[a-z_]+:/{f=0} f' submission.yaml | tr '\n' ' ')
+          install=$(printf '%s' "$install" | sed "s#{src}#$PWD#g")
+          echo "$install"
+          bash -c "$install"
+      - name: Start serve.py and wait for the port
+        run: |
+          PORT=8931 MODEL_NAME=smoke-model MODEL_API=google-cloud/smoke-model \
+            OPENAI_API_KEY=test OPENAI_BASE_URL=http://127.0.0.1:9/v1 \
+            /opt/harness/venv/bin/python "$PWD/serve.py" > serve.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if (exec 3<>/dev/tcp/127.0.0.1/8931) 2>/dev/null; then
+              echo "serve.py is listening"
+              cat serve.log
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "serve.py did not listen"
+          cat serve.log
+          exit 1
+      - name: Run the local suite with the installed entry
+        run: /opt/harness/venv/bin/python tests/run_checks.py
 
   windows:
     runs-on: windows-latest
