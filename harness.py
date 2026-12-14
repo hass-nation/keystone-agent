@@ -83,6 +83,10 @@ async def probe_paths(
 
 
 SCRIPT_TIMEOUT_SEC = 120
+# read_file stops at 10 MB, so a bigger deliverable is checked over bash instead.
+MAX_CHECK_BYTES = 9_000_000
+# A missing script folder is its own cause, not a script that failed.
+NO_FOLDER = 66
 
 
 async def run_scripts(
@@ -104,7 +108,8 @@ async def run_scripts(
         command = (
             'PY=$(command -v python3 || command -v python); '
             '[ -n "$PY" ] || { echo "no python interpreter on PATH"; exit 127; }; '
-            f"cd {shlex.quote(folder or session.workdir)} && timeout {SCRIPT_TIMEOUT_SEC} "
+            f"cd {shlex.quote(folder or session.workdir)} || exit {NO_FOLDER}; "
+            f"timeout {SCRIPT_TIMEOUT_SEC} "
             f'"$PY" {shlex.quote(name)}'
         )
         kind = (
@@ -120,6 +125,9 @@ async def run_scripts(
         code = int(result.get("exit_code") or 0)
         if code == 0:
             continue
+        if code == NO_FOLDER:
+            issues.append(f"{path}: {kind}; its folder does not exist")
+            continue
         tail = (result.get("output") or "").strip()[-1200:]
         reason = "timed out" if code == 124 or result.get("timed_out") else f"exit {code}"
         issues.append(
@@ -128,6 +136,31 @@ async def run_scripts(
             + ". If the task runs it with arguments or from another folder, "
             "check that first."
         )
+    return issues
+
+
+async def folder_issues(
+    session: taskbridge.Session, manifest: Manifest
+) -> list[str]:
+    """Returns a problem for each folder the task names that is missing or empty.
+
+    A rubric grader reads a folder, so an empty folder scores nothing even when
+    the memo is good. A file check cannot see this, because a folder has no
+    bytes to open.
+    """
+    issues: list[str] = []
+    for folder in manifest.folders[:6]:
+        command = f"ls -A {shlex.quote(folder)} 2>/dev/null | head -5"
+        try:
+            result = await session.exec(command, timeout_sec=60)
+        except taskbridge.TaskError:
+            issues.append(f"{folder}: cannot be listed; check it with bash")
+            continue
+        if not (result.get("output") or "").strip():
+            issues.append(
+                f"{folder}: the task asks for this folder, but it is empty or "
+                "does not exist"
+            )
     return issues
 
 
@@ -141,8 +174,12 @@ async def check_written(session: taskbridge.Session, manifest: Manifest) -> list
     checked = named or list(manifest.written)
     issues: list[str] = []
     for path in checked[:12]:
-        # read_file caps at 10 MB; a bigger file is left to the verifier.
-        if manifest.written.get(path, 0) > 9_000_000:
+        size = manifest.written.get(path, 0)
+        if size > MAX_CHECK_BYTES:
+            issues.append(
+                f"{path}: {size:,} bytes is too large to open whole; check its "
+                "structure with bash (unzip -l, head -c) before you finish"
+            )
             continue
         try:
             raw = await session.read_file(path)
@@ -154,6 +191,7 @@ async def check_written(session: taskbridge.Session, manifest: Manifest) -> list
             continue
         detail = "; ".join(report.problems[:4]) or report.summary
         issues.append(f"{path}: {detail}")
+    issues += await folder_issues(session, manifest)
     issues += await run_scripts(session, manifest, checked, set(named))
     return issues
 
@@ -165,6 +203,14 @@ def shape_note(figure: Shape) -> str:
     if figure.final_message:
         lines.append("- The grader also reads the final message: write it as a memo.")
     return "\n".join(lines) + "\n\n"
+
+
+def issues_text(issues: list[str], limit: int = 8) -> str:
+    """Formats harness issues for a prompt, and says how many are not shown."""
+    lines = [f"- {issue}" for issue in issues[:limit]]
+    if len(issues) > limit:
+        lines.append(f"- ... and {len(issues) - limit} more problems of the same kind")
+    return "\n".join(lines)
 
 
 def _verdict(raw: str) -> tuple[bool, str]:
@@ -289,6 +335,9 @@ async def solve(session: taskbridge.Session) -> str:
 
         for round_number in range(cfg.verify_rounds):
             now = time.monotonic()
+            if model.over_budget():
+                await session.log("keystone: token budget spent; skipping verification")
+                break
             if now + 120 >= plan["seal"].end or now + 90 >= plan["verify"].end:
                 break
             review_deadline = min(
@@ -304,8 +353,7 @@ async def solve(session: taskbridge.Session) -> str:
                         session.instruction, plan_text, manifest.files_text(), summary
                     )
                     + (
-                        "\n\n# Harness deliverable check\n"
-                        + "\n".join(f"- {issue}" for issue in issues)
+                        "\n\n# Harness deliverable check\n" + issues_text(issues)
                         if issues
                         else ""
                     ),
@@ -316,9 +364,7 @@ async def solve(session: taskbridge.Session) -> str:
             if issues:
                 # A file that does not open is a failure, whatever the model says.
                 passed = False
-                verdict_text += "\n\n# Harness deliverable check\n" + "\n".join(
-                    f"- {issue}" for issue in issues
-                )
+                verdict_text += "\n\n# Harness deliverable check\n" + issues_text(issues)
             await session.log(
                 f"keystone: verify{round_number + 1} {'PASS' if passed else 'FAIL'}\n"
                 f"{verdict_text[:1500]}"
