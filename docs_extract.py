@@ -224,7 +224,10 @@ def dxf_text(data: bytes, limit: int = MAX_CHARS_DEFAULT) -> str:
     """Summarises a DXF drawing: layers, entity counts, text, and dimensions."""
     import ezdxf
 
-    doc = ezdxf.read(io.BytesIO(data))
+    try:
+        doc = ezdxf.read(io.BytesIO(data))
+    except TypeError:  # an ASCII DXF needs a text stream, not bytes
+        doc = ezdxf.read(io.StringIO(data.decode("utf-8", "replace")))
     space = doc.modelspace()
     counts: dict[str, int] = {}
     layers: dict[str, int] = {}
