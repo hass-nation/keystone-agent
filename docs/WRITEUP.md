@@ -1,7 +1,7 @@
 # Keystone: ship a file before you think
 
 **Repository:** https://github.com/hass-nation/keystone-agent · **Commit:** ⟨40-character SHA⟩
-**Model:** `google-cloud/claude-opus-5-5` · **Dev score:** ⟨0.00⟩ / 1.00 over 29 tasks
+**Model:** `google-cloud/claude-opus-5-5` · **Dev score:** ⟨0.00⟩ over the 18 tuning tasks, ⟨0.00⟩ over the 11 held-out tasks
 **Local judge:** Claude Opus 5.5, the competition judge. ⟨Change this line if the run used the fallback.⟩
 
 > Draft. Every ⟨…⟩ comes from the dev run (`docs/RUNBOOK.md`). Fill the numbers
@@ -97,18 +97,18 @@ refused assistant turn is dropped (at most twice), not fatal.
 
 ## Results
 
-Table 1. Dev set, 29 tasks, one run per model.
+Table 1. Dev set: 18 tuning tasks, then the 11 held-out tasks once (29 in all), one run per model.
 
 | Model | Dev score | Calls | Input tokens | Output tokens | Wall time | Cost |
 |---|---|---|---|---|---|---|
 | `claude-opus-5-5` | ⟨0.00⟩ | ⟨0⟩ | ⟨0⟩ | ⟨0⟩ | ⟨0 h⟩ | ⟨$0⟩ |
 | ⟨second model⟩ | ⟨0.00⟩ | ⟨0⟩ | ⟨0⟩ | ⟨0⟩ | ⟨0 h⟩ | ⟨$0⟩ |
 
-Figure 2: score against cost, with the plateau marked.
+Figure 2 (`scripts/plot_run.py`): score against tokens, with the plateau marked.
 
 ## Failure analysis
 
-Figure 3: failures over the 29 dev tasks, by discipline and by cause.
+Figure 3 (`scripts/plot_run.py`): failures over the 29 dev tasks, by discipline and by cause.
 
 Table 2. Causes, tasks, and what the harness does now.
 
@@ -151,6 +151,7 @@ git clone https://github.com/hass-nation/keystone-agent && cd keystone-agent
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python tests/run_checks.py
+.venv/bin/python scripts/fair_play.py   # no task id, answer, or stray host
 ```
 
 The dev run uses the competition kit: `uv run python eval/run.py ../..`

@@ -87,6 +87,9 @@ Analyze a run into tables for the writeup:
 ```bash
 .venv/bin/python scripts/analyze_run.py runs/<name>-<time> --artifacts artifacts \
   --out docs/figures/run_summary.md --csv docs/figures/run_summary.csv
+.venv/bin/python scripts/plot_run.py runs/<name>-<time> --artifacts artifacts \
+  --out-dir docs/figures          # Figure 2 and Figure 3
+.venv/bin/python scripts/replay.py artifacts/<task>/trajectory.json   # one traced task
 ```
 
 The 18/11 tuning and held-out split is in `docs/DEV_SPLIT.md`. Tune on the 18,
@@ -138,13 +141,21 @@ Required figures:
 Also state the judge model used for local dev scores if it was not a frontier
 model.
 
-## Follow-ups not started yet
+## Follow-ups blocked on the dev run
 
-These need the dev run or the competition rules, so they wait:
+These need a run or the competition rules, so they wait:
 
+* The dev run and `artifacts/` themselves: Docker, the kit, `HF_TOKEN`, and a
+  model endpoint must exist first. `bash scripts/dev_run.sh --check` names each
+  missing gate.
 * Judge noise: regrade one artifacts set three times with `--regrade`, then report the spread.
 * A second model on 10 stratified tasks from `docs/DEV_SPLIT.md`, not on the full set.
 * The rules on a second entry (`docs/rules.md`). Read them before spending any time on it.
+
+Everything else is in place: `docs/CHECKLIST.md` maps each rule to its check,
+`scripts/fair_play.py` lints the submission files, `scripts/plot_run.py` draws
+Figures 2 and 3 from a run, and `scripts/replay.py` turns a trajectory into a
+trace for the writeup.
 
 ## Fair play
 
