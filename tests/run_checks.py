@@ -36,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import taskbridge  # noqa: E402
 import deliverables  # noqa: E402
 import docs_build  # noqa: E402
 import docs_extract  # noqa: E402
@@ -872,6 +873,130 @@ def test_script_folder() -> None:
     check("script command names the file", "solution.py" in command, command[:200])
 
 
+class _CheckSession:
+    """Session stub for the deliverable check: one fixed exec answer, no reads."""
+
+    workdir = "/app"
+
+    def __init__(self, output: str = "", code: int = 0) -> None:
+        self.output = output
+        self.code = code
+        self.commands: list[str] = []
+
+    async def exec(self, command: str, timeout_sec: int = 120) -> dict:
+        self.commands.append(command)
+        return {
+            "exit_code": self.code,
+            "output": self.output,
+            "timed_out": False,
+            "truncated": False,
+        }
+
+    async def read_file(self, path: str) -> bytes:
+        raise taskbridge.TaskError("no read in this stub")
+
+    async def log(self, text: str) -> None:
+        return None
+
+    async def usage(self, *args, **kwargs) -> None:
+        return None
+
+
+def test_medium_fixes() -> None:
+    from agent_config import endpoint_report
+    from harness import check_written, issues_text, run_scripts
+
+    oversized = Manifest("Write out/huge.xlsx", "/app")
+    oversized.record("out/huge.xlsx", 12_000_000)
+    issues = asyncio.run(check_written(_CheckSession(), oversized))
+    check(
+        "an oversized deliverable is reported, not skipped",
+        any("too large" in issue for issue in issues),
+        str(issues),
+    )
+
+    folder = Manifest("Write the memo into /app/files/ and explain it.", "/app")
+    issues = asyncio.run(check_written(_CheckSession(), folder))
+    check(
+        "an empty named folder is reported",
+        any("/app/files/" in issue for issue in issues),
+        str(issues),
+    )
+    issues = asyncio.run(check_written(_CheckSession("memo.docx\n"), folder))
+    check(
+        "a filled named folder passes",
+        not any("/app/files/" in issue for issue in issues),
+        str(issues),
+    )
+
+    text = issues_text([f"problem {number}" for number in range(12)])
+    check(
+        "the issue list is capped and counted",
+        "problem 7" in text and "problem 8" not in text and "and 4 more" in text,
+        text,
+    )
+
+    session = _CheckSession(code=66)
+    manifest = Manifest("Run out/solve.py", "/app")
+    issues = asyncio.run(
+        run_scripts(session, manifest, ["out/solve.py"], {"out/solve.py"})
+    )
+    check(
+        "a missing script folder is named",
+        any("folder does not exist" in issue for issue in issues),
+        str(issues),
+    )
+
+    cfg = Config(
+        model="m",
+        effort=None,
+        max_output_tokens=10,
+        context_tokens=1000,
+        result_chars=100,
+        vision=False,
+        verify_rounds=0,
+        max_total_tokens=100,
+    )
+    saved = os.environ.get("OPENAI_API_KEY")
+    os.environ["OPENAI_API_KEY"] = "test"
+    try:
+        model = Model(cfg, _FakeSession())
+    finally:
+        if saved is None:
+            os.environ.pop("OPENAI_API_KEY", None)
+        else:
+            os.environ["OPENAI_API_KEY"] = saved
+    check("a fresh model has spent nothing", not model.over_budget(), str(model.spent))
+    model.spent = 120
+    check("a spent token budget is seen", model.over_budget(), str(model.spent))
+    toolbox = Toolbox(_FakeSession(), Manifest("x", "/app"), cfg)
+    agent = Agent(_FakeSession(), cfg, model, toolbox, "test")
+    answer = asyncio.run(
+        agent.run([{"role": "user", "content": "go"}], time.monotonic() + 60, [])
+    )
+    check(
+        "a spent budget stops the loop before a model call",
+        answer == "" and model.calls == 0,
+        f"{answer!r} calls={model.calls}",
+    )
+
+    ok, lines = endpoint_report({})
+    check(
+        "an empty endpoint report fails and names the variable",
+        not ok and "MODEL_NAME" in " ".join(lines),
+        str(lines),
+    )
+    ok, lines = endpoint_report(
+        {
+            "MODEL_NAME": "m",
+            "MODEL_API": "google-cloud/m",
+            "OPENAI_API_KEY": "secret-value",
+        }
+    )
+    check("a set endpoint report passes", ok, str(lines))
+    check("the endpoint report hides the key", "secret-value" not in " ".join(lines))
+
+
 def test_tool_mask() -> None:
     from agent_config import Config
     from tools import ALL_TOOLS, permitted
@@ -1003,6 +1128,7 @@ def main() -> int:
         test_shape_and_deliverables()
         test_tool_mask()
         test_script_folder()
+        test_medium_fixes()
         test_end_to_end()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
