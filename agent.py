@@ -54,6 +54,8 @@ class Model:
         self.client = openai.AsyncOpenAI(max_retries=4, timeout=1800)
         self.cache_mark = "claude" in cfg.model.lower()
         self.calls = 0
+        # Input plus output tokens reported by the endpoint for this task.
+        self.spent = 0
         # Endpoints differ on these two names. Each is dropped once if refused.
         self.token_limit = "max_completion_tokens"
         self.effort = cfg.effort
@@ -123,13 +125,21 @@ class Model:
             usage = getattr(reply, "usage", None)
             if usage:
                 details = getattr(usage, "prompt_tokens_details", None)
+                prompt = int(getattr(usage, "prompt_tokens", 0) or 0)
+                completion = int(getattr(usage, "completion_tokens", 0) or 0)
+                self.spent += prompt + completion
                 await self.session.usage(
                     self.cfg.model,
-                    input_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
-                    output_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+                    input_tokens=prompt,
+                    output_tokens=completion,
                     cache_read_tokens=int(getattr(details, "cached_tokens", 0) or 0),
                 )
             return reply
+
+    def over_budget(self) -> bool:
+        """True when the task's total token cap is spent."""
+        cap = self.cfg.max_total_tokens
+        return cap > 0 and self.spent >= cap
 
     def _relax(self, error: str) -> bool:
         """Drops one parameter the endpoint refused. Returns True if it did."""
@@ -161,6 +171,7 @@ class Agent:
         self.last_text = ""
         self.stripped = 0
         self.failures = 0
+        self.budget_logged = False
 
     async def _compact(self, messages: list[dict[str, Any]], keep: int = 8) -> int:
         """Shrinks the conversation: stubs old tool text, then drops old turns.
@@ -241,6 +252,14 @@ class Agent:
         steps = 0
         while steps < max_steps:
             steps += 1
+            if self.model is not None and self.model.over_budget():
+                if not self.budget_logged:
+                    self.budget_logged = True
+                    await self.session.log(
+                        f"{self.label}: token budget spent "
+                        f"({self.model.spent:,} tokens); stopping and sealing"
+                    )
+                break
             left = deadline - time.monotonic()
             if left <= 2:
                 break
