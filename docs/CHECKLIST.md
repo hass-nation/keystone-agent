@@ -14,7 +14,7 @@ published commit yet).
 | The task container is offline; every document is parsed in the serve container | `tools.py`, `docs_extract.py` | `python3 tests/run_checks.py` parses a PDF, a workbook, a deck, and a DXF in the harness process | done |
 | No hard-coded answer, no task fingerprint, no hand-edited `artifacts/` | `scripts/fair_play.py` | `python3 scripts/fair_play.py` searches for the 29 dev task ids and for artifact writes | done |
 | `artifacts/` comes from the kit's run script, and `manifest.json` hashes every harness file | `docs/RUNBOOK.md` | `python3 -m kit artifacts` from the kit checkout, then a hash compare | blocked |
-| The install and serve commands in `submission.yaml` work on Linux, with `PLE_EFFORT` set | `.github/workflows/checks.yml` | the `install` job runs those commands and starts `serve.py` on a port | pending |
+| The install and serve commands in `submission.yaml` work on Linux, with `PLE_EFFORT` set | `.github/workflows/checks.yml` | the `install` job runs those commands and starts `serve.py` on a port; it passed on commit `7123579` | done |
 | Local suites pass without Docker or a paid model, and again inside the entry's install | `tests/run_checks.py` | `python3 tests/run_checks.py` on the host, then in the install job | blocked |
 | The writeup is under 2,000 words, with the 3 required figures and the commit SHA | `docs/WRITEUP.md` | a word count and a figure check against `docs/RUNBOOK.md` before the Kaggle submission | blocked |
 | The 18 tuning and 11 held-out tasks are split, and the report order is fixed | `docs/DEV_SPLIT.md` | `python3 tests/test_checklist.py` counts the rows of both task tables | done |
