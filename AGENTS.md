@@ -1,4 +1,4 @@
-# Working on Keystone
+# Working on Keystone  
 
 Keystone is a competition entry for Physical-Engineering's Last Exam. Read
 `README.md`, `docs/DESIGN.md`, and `docs/RUNBOOK.md` before changing anything.
